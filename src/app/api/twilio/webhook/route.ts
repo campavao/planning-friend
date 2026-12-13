@@ -172,8 +172,10 @@ export async function POST(request: NextRequest) {
             platform: platform,
             userId: user.id,
             phoneNumber,
-            // Include message text (might contain context for the image)
+            // The whole text: context for the analysis, and if it says when
+            // ("dec 30 at 2pm") the item goes straight on that day.
             messageText: body || undefined,
+            autoPlan: true,
             // Include MMS media - required for image-only processing
             mmsMedia:
               mediaUrls.length > 0

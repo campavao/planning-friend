@@ -27,6 +27,12 @@ import { dropDeadLinks } from "@/lib/link-check";
 import { failProcessing } from "./fail";
 import { mergeOntoExisting, shouldPreserveExisting } from "./preserve";
 import type { ProcessResult } from "./types";
+import {
+  applyNote,
+  noteFromMessage,
+  planAndNotify,
+  readNoteDate,
+} from "./user-note";
 
 const MAX_VIDEO_SIZE_BYTES = 50 * 1024 * 1024;
 
@@ -36,9 +42,19 @@ export async function processSocialContent(
   socialUrl: string,
   platform: SocialPlatform,
   mmsMedia?: { urls: string[]; types: string[] },
-  options?: { silent?: boolean }
+  options?: {
+    silent?: boolean;
+    /** Text sent along with the link — the person's own note. */
+    messageText?: string;
+    /** Put it on the day the note names. Only for a fresh text, never a redo. */
+    autoPlan?: boolean;
+  }
 ): Promise<ProcessResult> {
   const platformName = getPlatformDisplayName(platform);
+
+  // "dec 30 at 2pm" sent with the link: read it while the post is fetched.
+  const note = noteFromMessage(options?.messageText, socialUrl);
+  const plannedForPromise = readNoteDate(userId, note);
 
   let videoInfo: Awaited<ReturnType<typeof getSocialMediaInfo>>;
   try {
@@ -89,10 +105,13 @@ export async function processSocialContent(
 
   // Who posted it, for the research step in the prompt: the caption rarely
   // carries the official link, and the profile behind the handle usually does.
+  const plannedFor = await plannedForPromise;
   const source = {
     sourceUrl: socialUrl,
     author: videoInfo.author,
     platform: platformName,
+    userNote: note ?? undefined,
+    plannedFor: plannedFor ?? undefined,
   };
 
   let analysisResult: MultiItemAnalysisResult | undefined;
@@ -108,6 +127,7 @@ export async function processSocialContent(
           description: videoInfo.description,
           siteName: videoInfo.siteName,
           resolvedUrl: videoInfo.resolvedUrl,
+          source,
         }
       );
     } catch {
@@ -187,17 +207,23 @@ export async function processSocialContent(
   }
 
   await verifyLinks(analysisResult, contentId);
+  applyNote(analysisResult, note, plannedFor);
 
-  return await applySocialAnalysisResult(
+  const willPlan = !!options?.autoPlan && !!plannedFor;
+  const result = await applySocialAnalysisResult(
     analysisResult,
     contentId,
     userId,
     socialUrl,
     persistentThumbnailUrl,
     videoInfo.thumbnailUrl,
-    options
+    // The "saved" push waits until it can also say where it was planned.
+    { silent: options?.silent || willPlan }
   );
+  if (willPlan) await planAndNotify(userId, result, plannedFor!, options);
+  return result;
 }
+
 
 /**
  * Turn something picked from the planner's web suggestions into a saved card.

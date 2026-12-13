@@ -17,6 +17,12 @@ export interface ProcessInput {
    * or a bulk backfill — neither wants a notification per item.
    */
   silent?: boolean;
+  /**
+   * Put the item on the day the message names ("dec 30 at 2pm"). Set only
+   * for a fresh text: a reprocess re-reads the same message and would plan it
+   * a second time.
+   */
+  autoPlan?: boolean;
   mmsMedia?: {
     urls: string[];
     types: string[];

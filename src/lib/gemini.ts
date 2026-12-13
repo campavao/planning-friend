@@ -256,6 +256,39 @@ export interface SourceContext {
   author?: string;
   /** How to name the platform in the prompt: "TikTok", "Instagram". */
   platform?: string;
+  /**
+   * What the person typed alongside the link — "dec 30 at 2pm", "with Sam".
+   * It's about their plans, not the post, so it outranks the post.
+   */
+  userNote?: string;
+  /** When the note says they're going, already resolved to a date. */
+  plannedFor?: { date: string; time: string | null };
+}
+
+/**
+ * The person's own words about what they sent. A caption is the creator
+ * talking; this is the user, and what they say about *their* visit — the day
+ * they have tickets for, who they're going with — is the most reliable thing
+ * in the prompt.
+ */
+export function userNoteBlock(source?: SourceContext): string {
+  const note = source?.userNote?.trim();
+  if (!note) return "";
+  const when = source?.plannedFor
+    ? `\nThey are going on ${source.plannedFor.date}${
+        source.plannedFor.time ? ` at ${source.plannedFor.time}` : ""
+      }. For an event, show or reservation, set its date to ${
+        source.plannedFor.date
+      }${
+        source.plannedFor.time
+          ? ` and its time to ${source.plannedFor.time}`
+          : ""
+      } — that's the one they're going to, even if the page lists others.`
+    : "";
+  return `
+
+**THE PERSON WHO SAVED THIS WROTE:** "${note}"
+This is their own note about their plans, and it outranks the post or page wherever they disagree. Fold anything useful in it into the item (who they're going with, seats, a booking reference, what to order).${when}`;
 }
 
 /**
@@ -271,6 +304,10 @@ export interface SourceContext {
  * a section listing what it does not have.
  */
 function sourceResearchBlock(source?: SourceContext): string {
+  return userNoteBlock(source) + accountResearchBlock(source);
+}
+
+function accountResearchBlock(source?: SourceContext): string {
   const known = [
     source?.platform && `Platform: ${source.platform}`,
     source?.author && `Posted by: ${source.author}`,
@@ -704,6 +741,7 @@ export async function analyzeWebpage(
     description?: string;
     siteName?: string;
     resolvedUrl?: string;
+    source?: SourceContext;
   }
 ): Promise<MultiItemAnalysisResult> {
   const ai = getGeminiClient();
@@ -737,6 +775,7 @@ Page content (text extracted from HTML):
 """
 ${pageContent}
 """
+${userNoteBlock(options?.source)}
 
 Based on this website content, determine what category it belongs to and extract all relevant details. Pay special attention to:
 - If it's a recipe page, extract the FULL recipe with ALL ingredients and ALL steps
@@ -1282,4 +1321,81 @@ Use Google Search to look it up and build ONE item for it (not a list), with eve
   const result = parseAnalysisResponse(response.text!);
   // One pick, one card, even if the model found a list.
   return { isMultiItem: false, items: result.items.slice(0, 1) };
+}
+
+// ============================================
+// Reading a date out of a text
+// ============================================
+
+/** Words and shapes that suggest a note says when — checked before asking. */
+const DATEISH =
+  /\b(today|tonight|tomorrow|tmrw|tmr|this (week|weekend)|next (week|weekend)|weekend|(mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)(day)?|jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sep(t|tember)?|oct(ober)?|nov(ember)?|dec(ember)?|noon|midnight|brunch|lunch|dinner|\d{1,2}(:\d{2})?\s?(am|pm|a|p)|\d{1,2}[/-]\d{1,2}([/-]\d{2,4})?|\d{1,2}(st|nd|rd|th))\b/i;
+
+export function mightMentionDate(note: string): boolean {
+  return DATEISH.test(note);
+}
+
+/**
+ * When a note says the person is going, as a calendar date and a 24-hour time:
+ * "dec 30 at 2pm" → 2026-12-30 14:00. Relative days ("sat", "tomorrow")
+ * resolve against `today`, which is the user's own date. Null when the note
+ * doesn't say — most don't, and those never reach the model.
+ */
+export async function parsePlannedFor(
+  note: string,
+  today: string
+): Promise<{ date: string; time: string | null } | null> {
+  if (!note.trim() || !mightMentionDate(note)) return null;
+  const weekday = new Date(`${today}T12:00:00Z`).toLocaleDateString("en-US", {
+    weekday: "long",
+    timeZone: "UTC",
+  });
+
+  const prompt = `Today is ${weekday}, ${today}. Someone saved a link and wrote this note: "${note}"
+
+Does the note say when THEY are going or doing it? If so, give that date and time. Relative days mean the next one on or after today ("sat" is the coming Saturday). A date with no year is the next one on or after today. Meal words map to times: breakfast 09:00, brunch 11:00, lunch 12:00, dinner 19:00. If it only mentions a date that isn't about their plans, or no date at all, answer null.
+
+Answer with JSON only: {"date": "YYYY-MM-DD", "time": "HH:MM" or null} or null`;
+
+  try {
+    const response = await getGeminiClient().models.generateContent({
+      model: MODEL,
+      contents: prompt,
+      config: {
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        responseMimeType: "application/json",
+      },
+    });
+    return readPlannedFor(response.text ?? "", today);
+  } catch (error) {
+    console.error("Failed to read a date from the note:", error);
+    return null;
+  }
+}
+
+/** Validate the model's answer: a real date, not in the past, and HH:MM. */
+export function readPlannedFor(
+  text: string,
+  today: string
+): { date: string; time: string | null } | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text.trim());
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== "object") return null;
+  const { date, time } = parsed as { date?: unknown; time?: unknown };
+  if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  const check = new Date(`${date}T00:00:00Z`);
+  if (Number.isNaN(check.getTime()) || check.toISOString().slice(0, 10) !== date) {
+    return null;
+  }
+  // A plan in the past is a misread, not a plan.
+  if (date < today) return null;
+  const validTime =
+    typeof time === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(time)
+      ? time
+      : null;
+  return { date, time: validTime };
 }

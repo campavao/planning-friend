@@ -17,6 +17,7 @@ import { SOURCE_MESSAGE_KEY } from "@/lib/constants";
 import { failProcessing } from "./fail";
 import { mergeOntoExisting, shouldPreserveExisting } from "./preserve";
 import type { ProcessResult } from "./types";
+import { applyNote, planAndNotify, readNoteDate } from "./user-note";
 
 const THUMBNAILS_BUCKET = "thumbnails";
 
@@ -26,8 +27,11 @@ export async function processImageContent(
   mmsMedia: { urls: string[]; types: string[] } | undefined,
   messageText: string | undefined,
   placeholderUrl: string,
-  options?: { silent?: boolean }
+  options?: { silent?: boolean; autoPlan?: boolean }
 ): Promise<ProcessResult> {
+  // "sat 7pm" texted with the photo: read it alongside the image work.
+  const note = messageText?.trim() || null;
+  const plannedForPromise = readNoteDate(userId, note);
   if (!mmsMedia || mmsMedia.urls.length === 0) {
     return failProcessing(
       contentId,
@@ -119,14 +123,21 @@ export async function processImageContent(
     }
   }
 
-  return await applyAnalysisResult(
+  const plannedFor = await plannedForPromise;
+  applyNote(analysisResult, note, plannedFor);
+
+  const willPlan = !!options?.autoPlan && !!plannedFor;
+  const result = await applyAnalysisResult(
     analysisResult,
     contentId,
     userId,
     placeholderUrl,
     persistentThumbnailUrl,
-    options
+    // The "saved" push waits until it can also say where it was planned.
+    { silent: options?.silent || willPlan }
   );
+  if (willPlan) await planAndNotify(userId, result, plannedFor!, options);
+  return result;
 }
 
 /** Best-effort: a tag that will not save is not worth failing an ingest over. */

@@ -197,13 +197,15 @@ export async function notifyContentReady(
   userId: string,
   contentId: string,
   title: string,
-  category: string
+  category: string,
+  /** Where a texted note put it: "Wed, Dec 30 at 2:00 PM". */
+  plannedLabel?: string | null
 ): Promise<void> {
   const emoji = categoryEmoji(category);
 
   await sendPushNotification(userId, {
-    title: `${emoji} Content Saved!`,
-    body: title,
+    title: plannedLabel ? `📅 Saved and planned` : `${emoji} Content Saved!`,
+    body: plannedLabel ? `${title} · ${plannedLabel}` : title,
     icon: "/android-chrome-192x192.png",
     badge: "/android-chrome-192x192.png",
     url: `/dashboard/${contentId}`,
