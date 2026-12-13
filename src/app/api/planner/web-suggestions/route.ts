@@ -25,8 +25,9 @@ export async function GET(request: NextRequest) {
       session.userId,
       searchParams.get("date"),
     );
+    const page = Math.max(0, Number(searchParams.get("page")) || 0);
     const suggestions = discover
-      ? await discoverNearby(context)
+      ? await discoverNearby(context, page)
       : await suggestPlansFromWeb(query, context);
     return NextResponse.json(
       {

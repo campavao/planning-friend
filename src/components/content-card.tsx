@@ -1,6 +1,7 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
+import { SmartImage } from "@/components/ui/smart-image";
 import { Card } from "@/components/ui/card";
 import { FavoriteButton } from "@/components/favorite-button";
 import { isFavorite } from "@/lib/favorites";
@@ -277,10 +278,13 @@ function ContentCardInner({
         {content.thumbnail_url && (
           <div className="relative">
             <div className="relative aspect-[4/3] overflow-hidden">
-              <img
+              <SmartImage
                 src={content.thumbnail_url}
                 alt={content.title}
-                className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                category={content.category}
+                className="size-full"
+                imgClassName="transition-[opacity,transform] duration-300 group-hover:scale-105"
+                iconClassName="size-10 max-h-10 max-w-10"
               />
               {/* Gradient overlay */}
               <div className="absolute inset-0 bg-gradient-to-t from-black/20 to-transparent" />

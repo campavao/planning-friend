@@ -39,7 +39,7 @@ function extractTextContent(html: string): string {
 }
 
 // Extract Open Graph and meta tags
-function extractMetaTags(html: string): {
+export function extractMetaTags(html: string): {
   title?: string;
   description?: string;
   image?: string;
@@ -154,7 +154,7 @@ function extractStructuredData(html: string): Record<string, unknown> | null {
 
 // Extract place name from a resolved Google Maps URL
 // e.g. https://www.google.com/maps/place/Joe's+Pizza/@40.73,-73.99,...
-function extractGoogleMapsPlaceName(resolvedUrl: string): string | null {
+export function extractGoogleMapsPlaceName(resolvedUrl: string): string | null {
   try {
     const urlObj = new URL(resolvedUrl);
     if (

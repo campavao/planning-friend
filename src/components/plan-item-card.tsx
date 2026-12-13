@@ -1,6 +1,7 @@
 "use client";
 
 import { TypeChip } from "@/components/type-chip";
+import { SmartImage } from "@/components/ui/smart-image";
 import { categoryUI } from "@/lib/categories";
 import { formatItemTime } from "@/lib/plan-dates";
 import { planItemMeta } from "@/lib/plan-item-details";
@@ -67,11 +68,11 @@ export function PlanItemCard({ item, index = 0, href }: PlanItemCardProps) {
           )}
         </div>
         {item.content?.thumbnail_url && (
-          <img
+          <SmartImage
             src={item.content.thumbnail_url}
-            alt=""
+            category={item.content.category}
             className={cn(
-              "relative pointer-events-none size-24 shrink-0 -mt-6 -mr-5 rounded-2xl object-cover border-[3px] border-white shadow-[var(--shadow-lg)]",
+              "pointer-events-none size-24 -mt-6 -mr-5 rounded-2xl border-[3px] border-white shadow-[var(--shadow-lg)]",
               "transition-transform duration-300 ease-out motion-reduce:transition-none",
               index % 2 === 0
                 ? "rotate-[5deg] group-hover:rotate-[8deg]"

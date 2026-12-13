@@ -1,111 +1,33 @@
 "use client";
 
-import { AddToggle } from "@/components/add-toggle";
 import { SheetSection } from "@/components/ui/sheet";
-import { categoryUI } from "@/lib/categories";
-import type { ContentCategory } from "@/lib/supabase";
-import { fetcher } from "@/lib/swr-config";
-import { Globe, Link2, RefreshCw } from "lucide-react";
+import {
+  LinkCard,
+  ResultCard,
+  SuggestionCard,
+} from "@/components/web-result-card";
+import {
+  useDiscover,
+  useWebSuggestions,
+  webSuggestionKey,
+  type WebSuggestion,
+} from "@/hooks/useWebSuggestions";
+import { Compass, Globe, RefreshCw } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import useSWR from "swr";
 
-export interface WebSuggestion {
-  title: string;
-  detail: string;
-  category: ContentCategory;
-}
+export { findLink } from "@/hooks/useWebSuggestions";
+export type { WebSuggestion } from "@/hooks/useWebSuggestions";
 
-interface WebSuggestionsResponse {
-  suggestions: WebSuggestion[];
-  region: string | null;
-}
-
-/** Wait for the typing to stop before asking the web: each ask is a search. */
-const DEBOUNCE_MS = 600;
-const MIN_QUERY = 3;
-
-/** The first http(s) link in what was typed or pasted, if there is one. */
-export function findLink(text: string): string | null {
-  const match = text.match(/https?:\/\/[^\s<>"']+/i);
-  return match ? match[0] : null;
-}
-
-/** Stable key for a suggestion's row state (pending, added). */
-export function webSuggestionKey(suggestion: WebSuggestion): string {
-  return `web:${suggestion.title}`;
-}
-
-function useDebounced<T>(value: T, ms: number): T {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const t = setTimeout(() => setDebounced(value), ms);
-    return () => clearTimeout(t);
-  }, [value, ms]);
-  return debounced;
-}
-
-/** Real places and events matching what was typed, for the planning day. */
-export function useWebSuggestions(
-  query: string,
-  dateKey: string | null,
-  enabled: boolean,
-) {
-  const debounced = useDebounced(query.trim(), DEBOUNCE_MS);
-  // Typing ahead of the debounce counts as loading, so the section doesn't
-  // flash the previous word's answers as if they were for this one.
-  const settled = debounced === query.trim();
-  const active =
-    enabled &&
-    !!dateKey &&
-    debounced.length >= MIN_QUERY &&
-    !findLink(debounced);
-  const { data, error, isLoading } = useSWR<WebSuggestionsResponse>(
-    active
-      ? `/api/planner/web-suggestions?q=${encodeURIComponent(
-          debounced,
-        )}&date=${dateKey}`
-      : null,
-    fetcher,
-    { revalidateOnFocus: false, dedupingInterval: 60_000 },
-  );
-  return {
-    active: enabled && query.trim().length >= MIN_QUERY && !findLink(query),
-    loading: !settled || isLoading,
-    suggestions: settled ? (data?.suggestions ?? []) : [],
-    error: !!error,
-  };
-}
-
-/** What's on near the user around the planning day — the Discover tab. */
-export function useDiscover(dateKey: string | null, enabled: boolean) {
-  const { data, error, isLoading, isValidating, mutate } =
-    useSWR<WebSuggestionsResponse>(
-      enabled && dateKey
-        ? `/api/planner/web-suggestions?discover=1&date=${dateKey}`
-        : null,
-      fetcher,
-      { revalidateOnFocus: false, dedupingInterval: 10 * 60_000 },
-    );
-  return {
-    loading: isLoading,
-    refreshing: isValidating && !isLoading,
-    suggestions: data?.suggestions ?? [],
-    region: data?.region ?? null,
-    error: !!error,
-    refresh: () => mutate(),
-  };
-}
-
-function SkeletonRows({ count }: { count: number }) {
+function SkeletonCards({ count }: { count: number }) {
   return (
-    <ul aria-hidden className="divide-y divide-[var(--border)]">
+    <ul aria-hidden>
       {Array.from({ length: count }, (_, i) => (
-        <li key={i} className="flex items-center gap-3 px-4 py-2.5">
-          <span className="size-11 shrink-0 animate-pulse rounded-xl bg-[var(--muted)]" />
+        <li key={i} className="flex items-center gap-3 px-5 py-3.5">
+          <span className="size-16 shrink-0 animate-pulse rounded-xl bg-[var(--muted)]" />
           <span className="flex-1 space-y-1.5">
             <span className="block h-3.5 w-2/5 animate-pulse rounded bg-[var(--muted)]" />
             <span className="block h-3 w-3/5 animate-pulse rounded bg-[var(--muted)]" />
+            <span className="block h-3 w-4/5 animate-pulse rounded bg-[var(--muted)]" />
           </span>
         </li>
       ))}
@@ -113,66 +35,38 @@ function SkeletonRows({ count }: { count: number }) {
   );
 }
 
-/** One suggestion: the category's icon, name, the one-line detail, and +. */
-function WebRow({
-  suggestion,
-  added,
-  pending,
-  error,
-  onToggle,
-  index,
-}: {
-  suggestion: WebSuggestion;
-  added: boolean;
-  pending: boolean;
-  error: string | null;
-  onToggle: () => void;
-  index: number;
-}) {
-  const ui = categoryUI(suggestion.category);
-  const Icon = ui.icon;
-  return (
-    <li
-      className={`sheet-row-in flex items-center gap-3 px-4 py-2.5 transition-colors duration-300 ${
-        added ? "bg-[var(--meal-bg)]/60" : ""
-      }`}
-      style={{ "--i": index } as React.CSSProperties}
-    >
-      <span
-        className={`flex size-11 shrink-0 items-center justify-center rounded-xl ${ui.bg}`}
-      >
-        <Icon className={`size-5 ${ui.text}`} />
-      </span>
-      <div className="min-w-0 flex-1">
-        <p className="line-clamp-1 text-[15px] font-medium">
-          {suggestion.title}
-        </p>
-        <p
-          className={`line-clamp-2 text-xs ${
-            error ? "text-destructive" : "text-muted-foreground"
-          }`}
-        >
-          {error ??
-            (pending
-              ? "Looking it up and making a card…"
-              : suggestion.detail || ui.label)}
-        </p>
-      </div>
-      <AddToggle
-        added={added}
-        pending={pending}
-        label={suggestion.title}
-        onToggle={onToggle}
-      />
-    </li>
-  );
-}
-
-interface RowState {
+export interface WebRowState {
   isAdded: (key: string) => boolean;
   pendingKey: string | null;
   errors: Record<string, string>;
   onToggle: (key: string, suggestion: WebSuggestion) => void;
+}
+
+function SuggestionList({
+  suggestions,
+  rows,
+}: {
+  suggestions: WebSuggestion[];
+  rows: WebRowState;
+}) {
+  return (
+    <ul>
+      {suggestions.map((suggestion, index) => {
+        const key = webSuggestionKey(suggestion);
+        return (
+          <SuggestionCard
+            key={key}
+            index={index}
+            suggestion={suggestion}
+            added={rows.isAdded(key)}
+            pending={rows.pendingKey === key}
+            error={rows.errors[key] ?? null}
+            onToggle={() => rows.onToggle(key, suggestion)}
+          />
+        );
+      })}
+    </ul>
+  );
 }
 
 /** Search results from the web, under the collection's own results. */
@@ -185,7 +79,7 @@ export function WebResults({
   query: string;
   dateKey: string | null;
   enabled: boolean;
-  rows: RowState;
+  rows: WebRowState;
 }) {
   const web = useWebSuggestions(query, dateKey, enabled);
   if (!web.active) return null;
@@ -201,24 +95,9 @@ export function WebResults({
       }
     >
       {web.loading ? (
-        <SkeletonRows count={2} />
+        <SkeletonCards count={2} />
       ) : (
-        <ul className="divide-y divide-[var(--border)]">
-          {web.suggestions.map((suggestion, index) => {
-            const key = webSuggestionKey(suggestion);
-            return (
-              <WebRow
-                key={key}
-                index={index}
-                suggestion={suggestion}
-                added={rows.isAdded(key)}
-                pending={rows.pendingKey === key}
-                error={rows.errors[key] ?? null}
-                onToggle={() => rows.onToggle(key, suggestion)}
-              />
-            );
-          })}
-        </ul>
+        <SuggestionList suggestions={web.suggestions} rows={rows} />
       )}
     </SheetSection>
   );
@@ -232,7 +111,7 @@ export function DiscoverList({
 }: {
   dateKey: string;
   dayLabel: string;
-  rows: RowState;
+  rows: WebRowState;
 }) {
   const discover = useDiscover(dateKey, true);
 
@@ -280,7 +159,7 @@ export function DiscoverList({
           <p className="px-4 pb-1 text-xs text-muted-foreground">
             Searching what&rsquo;s on…
           </p>
-          <SkeletonRows count={5} />
+          <SkeletonCards count={4} />
         </>
       ) : discover.error || discover.suggestions.length === 0 ? (
         <p className="px-4 py-8 text-center text-sm text-muted-foreground">
@@ -289,84 +168,73 @@ export function DiscoverList({
             : "Nothing turned up for this week."}
         </p>
       ) : (
-        <ul className="divide-y divide-[var(--border)]">
-          {discover.suggestions.map((suggestion, index) => {
-            const key = webSuggestionKey(suggestion);
-            return (
-              <WebRow
-                key={key}
-                index={index}
-                suggestion={suggestion}
-                added={rows.isAdded(key)}
-                pending={rows.pendingKey === key}
-                error={rows.errors[key] ?? null}
-                onToggle={() => rows.onToggle(key, suggestion)}
-              />
-            );
-          })}
-        </ul>
+        <SuggestionList suggestions={discover.suggestions} rows={rows} />
       )}
-      <div className="h-4" />
+      <Link
+        href={`/dashboard/discover?date=${dateKey}`}
+        className="mx-4 mb-4 mt-2 flex items-center justify-center gap-1.5 rounded-full py-2 text-[13px] font-semibold text-[var(--primary)] surface-raised"
+      >
+        <Compass className="size-4" />
+        Open the Discover feed
+      </Link>
     </SheetSection>
   );
 }
 
 /** A pasted link: save it to the collection and put it on the day. */
-export function LinkRow({
-  url,
-  added,
-  pending,
-  error,
-  dayLabel,
-  onSave,
-}: {
+export function LinkSection(props: {
   url: string;
+  dayLabel: string;
   added: boolean;
   pending: boolean;
   error: string | null;
-  dayLabel: string;
-  onSave: () => void;
+  onToggle: () => void;
 }) {
-  let host = url;
-  try {
-    host = new URL(url).hostname.replace(/^www\./, "");
-  } catch {}
   return (
     <SheetSection label="Link">
-      <div
-        className={`flex items-center gap-3 px-4 py-2.5 ${
-          added ? "bg-[var(--meal-bg)]/60" : ""
-        }`}
-      >
-        <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-light)]">
-          <Link2 className="size-5 text-[var(--primary)]" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="line-clamp-1 text-[15px] font-medium">
-            {added
-              ? `Saved and added to ${dayLabel}`
-              : `Make a card from ${host}`}
-          </p>
-          <p
-            className={`line-clamp-2 text-xs ${
-              error ? "text-destructive" : "text-muted-foreground"
-            }`}
-          >
-            {error ??
-              (pending
-                ? "Reading the link — this can take a little while…"
-                : added
-                  ? "It’s in your collection too"
-                  : `Saves it to your collection and adds it to ${dayLabel}`)}
-          </p>
-        </div>
-        <AddToggle
+      <ul>
+        <LinkCard {...props} />
+      </ul>
+    </SheetSection>
+  );
+}
+
+/** A photo picked in the sheet, while it's read into a card. */
+export function PhotoSection({
+  previewUrl,
+  dayLabel,
+  added,
+  pending,
+  error,
+  onToggle,
+}: {
+  previewUrl: string;
+  dayLabel: string;
+  added: boolean;
+  pending: boolean;
+  error: string | null;
+  onToggle: () => void;
+}) {
+  return (
+    <SheetSection label="Photo">
+      <ul>
+        <ResultCard
+          image={previewUrl}
+          title={added ? `Added to ${dayLabel}` : "Your photo"}
+          detail={
+            added
+              ? "It’s in your collection too"
+              : error
+                ? "Tap to try again"
+                : `Making a card for ${dayLabel}`
+          }
           added={added}
           pending={pending}
-          label={`link from ${host}`}
-          onToggle={onSave}
+          pendingText="Reading your photo — what it is, where, and when…"
+          error={error}
+          onToggle={onToggle}
         />
-      </div>
+      </ul>
     </SheetSection>
   );
 }

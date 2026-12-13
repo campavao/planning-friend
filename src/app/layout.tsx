@@ -1,5 +1,4 @@
 import { BottomNav } from "@/components/bottom-nav";
-import { BrokenImageGuard } from "@/components/broken-image-guard";
 import { SWRProvider } from "@/lib/swr-config";
 import { Analytics } from "@vercel/analytics/next";
 import type { Metadata, Viewport } from "next";
@@ -84,7 +83,6 @@ export default function RootLayout({
           {children}
           <BottomNav />
         </SWRProvider>
-        <BrokenImageGuard />
         <Analytics />
       </body>
     </html>

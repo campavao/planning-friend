@@ -36,7 +36,9 @@ export function scrollsToTopOnRetap(href: string): boolean {
 
 // Screens that stand alone: sign-in, and the status page the share sheet lands
 // on, which is a moment between apps rather than a place in this one.
-const NO_NAV_PATHS = new Set(["/", "/dashboard/share"]);
+// Discover is a full-screen feed with its own back button; the floating nav
+// would sit on top of each slide's title and actions.
+const NO_NAV_PATHS = new Set(["/", "/dashboard/share", "/dashboard/discover"]);
 
 export function showsBottomNav(pathname: string | null): boolean {
   return !NO_NAV_PATHS.has(pathname ?? "");

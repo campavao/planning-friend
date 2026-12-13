@@ -211,7 +211,7 @@ export async function processWebSuggestion(
   contentId: string,
   userId: string,
   searchUrl: string,
-  suggestion: { title: string; detail?: string },
+  suggestion: { title: string; detail?: string; url?: string; image?: string },
   context: PlanSearchContext
 ): Promise<ProcessResult> {
   let analysisResult: MultiItemAnalysisResult;
@@ -235,8 +235,14 @@ export async function processWebSuggestion(
 
   await verifyLinks(analysisResult, contentId);
 
-  const website = (analysisResult.items[0].data as Record<string, unknown>)
-    ?.website;
+  // The photo the suggestion card was already showing, if the research
+  // didn't turn up one of its own.
+  const data = (analysisResult.items[0].data ?? {}) as Record<string, unknown>;
+  if (!data.image_url && suggestion.image) {
+    analysisResult.items[0].data = { ...data, image_url: suggestion.image };
+  }
+
+  const website = data.website;
   const sourceUrl =
     typeof website === "string" && /^https?:\/\//.test(website)
       ? website

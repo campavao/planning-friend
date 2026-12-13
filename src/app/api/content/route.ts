@@ -12,7 +12,9 @@ import { detectPlatform } from "@/lib/social-media";
 import { processContent } from "@/lib/processing";
 import { processWebSuggestion } from "@/lib/processing/social-processor";
 import type { ProcessResult } from "@/lib/processing";
-import { createContentBodySchema } from "@/lib/schemas/content";
+import { createContentBodySchema, UPLOAD_PREFIX } from "@/lib/schemas/content";
+import { createServerClient } from "@/lib/supabase";
+import { createImageSourceUrl } from "@/lib/content-source";
 import { planSearchContext } from "@/lib/planner/search-context";
 
 // Reading a video and researching it takes a while; the caller waits for the
@@ -112,6 +114,31 @@ export async function POST(request: NextRequest) {
         platform,
         silent: true,
       });
+    } else if ("upload" in body) {
+      const { path, contentType } = body.upload;
+      // upload-url only ever mints paths under the caller's own id.
+      if (!path.startsWith(`${UPLOAD_PREFIX}${session.userId}/`)) {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      }
+      const storage = createServerClient().storage.from("thumbnails");
+      const publicUrl = storage.getPublicUrl(path).data.publicUrl;
+      const row = await createProcessingContent(
+        session.userId,
+        createImageSourceUrl()
+      );
+      result = await processContent({
+        contentId: row.id,
+        userId: session.userId,
+        phoneNumber: session.phoneNumber,
+        socialUrl: row.tiktok_url,
+        platform: "image",
+        mmsMedia: { urls: [publicUrl], types: [contentType] },
+        messageText: body.note || undefined,
+        silent: true,
+      });
+      // The processor keeps its own copy as the item's thumbnail; the
+      // original upload has done its job.
+      await storage.remove([path]).catch(() => null);
     } else {
       const { suggestion } = body;
       // A real link from the start, so the item's source is never blank even

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { SmartImage } from "@/components/ui/smart-image";
 import { ArrowLeftRight, RefreshCw, Sparkles } from "lucide-react";
 import { AddToggle } from "@/components/add-toggle";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -68,26 +69,12 @@ export function DraftRow({
   const ui = categoryUI(content.category);
   const body = (
     <>
-      {content.thumbnail_url ? (
-        <img
-          src={content.thumbnail_url}
-          alt=""
-          className={cn(
-            "shrink-0 rounded-full object-cover",
-            compact ? "size-8" : "size-10"
-          )}
-        />
-      ) : (
-        <span
-          className={cn(
-            "flex shrink-0 items-center justify-center rounded-full",
-            ui.bg,
-            compact ? "size-8" : "size-10"
-          )}
-        >
-          <ui.icon className={cn("size-4", ui.text)} />
-        </span>
-      )}
+      <SmartImage
+        src={content.thumbnail_url}
+        category={content.category}
+        className={cn("rounded-full", compact ? "size-8" : "size-10")}
+        iconClassName="size-4"
+      />
       <span className="min-w-0 flex-1">
         <span
           className={cn(

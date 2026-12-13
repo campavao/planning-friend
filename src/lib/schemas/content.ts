@@ -445,9 +445,21 @@ export function diffContentData(
   return patch;
 }
 
+/** Where an in-app photo upload lands before it's read — see upload-url. */
+export const UPLOAD_PREFIX = "uploads/";
+
+export const UPLOAD_IMAGE_TYPES = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/heic",
+  "image/heif",
+  "image/gif",
+] as const;
+
 /**
  * POST /api/content: save something new to the collection from the app —
- * either a link to read, or a web suggestion to look up.
+ * a link to read, a web suggestion to look up, or a photo to analyze.
  */
 export const createContentBodySchema = z.union([
   z.object({
@@ -457,10 +469,31 @@ export const createContentBodySchema = z.union([
     suggestion: z.object({
       title: z.string().trim().min(1).max(200),
       detail: z.string().trim().max(300).optional(),
+      url: z.string().trim().url().max(2000).optional(),
+      image: z.string().trim().url().max(2000).optional(),
     }),
     plannedFor: z
       .string()
       .regex(/^\d{4}-\d{2}-\d{2}$/)
       .optional(),
   }),
+  z.object({
+    upload: z.object({
+      // Our own bucket path, minted by upload-url; ownership is checked by
+      // the route against the session.
+      path: z
+        .string()
+        .startsWith(UPLOAD_PREFIX)
+        .max(300)
+        .regex(/^[\w\-/.]+$/)
+        .refine((p) => !p.includes(".."), "Invalid path"),
+      contentType: z.enum(UPLOAD_IMAGE_TYPES),
+    }),
+    /** Whatever was typed alongside it, as context — like a text with a photo. */
+    note: z.string().trim().max(500).optional(),
+  }),
 ]);
+
+export const uploadUrlBodySchema = z.object({
+  contentType: z.enum(UPLOAD_IMAGE_TYPES),
+});
