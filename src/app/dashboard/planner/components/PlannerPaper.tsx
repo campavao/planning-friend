@@ -10,6 +10,22 @@ import { cn } from "@/lib/utils";
  * memo column with the month at a glance and a line to end the week on.
  */
 
+/**
+ * The planner's own palette — quiet hairlines instead of ruled paper, ink
+ * that isn't quite black, and the calendar's blue Saturdays and red Sundays,
+ * softened. Set as custom properties on the planner page itself rather than
+ * in globals.css: a production build once shipped a stale globals.css, and
+ * these went missing while the classes that use them didn't.
+ */
+export const PLANNER_THEME = {
+  "--hairline": "#EEE9E1",
+  "--ink": "#34383B",
+  "--ink-soft": "#8D9196",
+  "--sunday": "#C9574F",
+  "--saturday": "#4F79AE",
+  "--highlight": "rgba(240, 168, 104, 0.16)",
+} as React.CSSProperties;
+
 /** Saturday blue, Sunday red, everything else in ink. */
 export function weekdayInk(weekday: number): string {
   if (weekday === 0) return "text-[var(--sunday)]";
@@ -228,14 +244,25 @@ export function MemoColumn({
             if (!key) return <span key={`blank-${i}`} />;
             const date = parseDateString(key);
             const thisWeek = inWeek.has(key);
+            // This week is one band across its row, rounded at its ends
+            // (or where the month starts or stops inside it).
+            const bandStart =
+              thisWeek && (key === weekDateKeys[0] || date.getDate() === 1);
+            const bandEnd =
+              thisWeek &&
+              (key === weekDateKeys[6] || date.getDate() === daysInMonth);
             return (
               <span
                 key={key}
                 className={cn(
                   thisWeek
-                    ? weekdayInk(date.getDay())
+                    ? cn(
+                        "bg-[var(--highlight)] font-semibold",
+                        weekdayInk(date.getDay()),
+                      )
                     : "text-[var(--ink-soft)]/70",
-                  thisWeek && "bg-[var(--highlight)] font-medium",
+                  bandStart && "rounded-l-full",
+                  bandEnd && "rounded-r-full",
                   key === todayKey && "font-bold text-[var(--primary)]",
                 )}
               >

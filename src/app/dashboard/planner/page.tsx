@@ -85,6 +85,7 @@ import {
   type SuggestionPickView,
 } from "./components/SuggestionStrip";
 import { WeekSection } from "./components/WeekSection";
+import { PLANNER_THEME } from "./components/PlannerPaper";
 import {
   DiscoverList,
   findLink,
@@ -1831,7 +1832,10 @@ function PlannerContent() {
   // until the focused date resolved meant the header tore down and slid back
   // in every single time you tapped the Plan tab.
   return (
-    <main className="min-h-screen pb-28 md:pb-8 bg-background">
+    <main
+      className="min-h-screen pb-28 md:pb-8 bg-background"
+      style={PLANNER_THEME}
+    >
       {/* Header */}
       <div
         ref={headerRef}
