@@ -184,6 +184,8 @@ export function SuggestionStrip({
   // Nothing to suggest because the feature is off — say what an empty day is,
   // not that the engine came up short.
   if (!featureEnabled) {
+    // On the desktop's paper an empty day is just a blank page.
+    if (compact) return null;
     return (
       <div className="text-center py-6 text-muted-foreground text-sm">
         No plans yet

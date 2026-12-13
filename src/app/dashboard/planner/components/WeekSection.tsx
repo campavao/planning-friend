@@ -14,9 +14,9 @@ import { formatDateString, parseDateString } from "@/lib/date-utils";
 import {
   ArrowRight,
   ChevronDown,
-  FileText,
   Hand,
   Pencil,
+  PenLine,
   Plus,
   Users,
   X,
@@ -30,6 +30,7 @@ import { planItemMeta } from "@/lib/plan-item-details";
 import { PlanItemDetails } from "./PlanItemDetails";
 import { SuggestionStrip } from "./SuggestionStrip";
 import { WeekPlantScore } from "./WeekPlantScore";
+import { DayHeader, MemoColumn } from "./PlannerPaper";
 import {
   formatItemTime,
   getItemDateKey,
@@ -270,6 +271,7 @@ export function WeekSection({
         dayIndex,
         dateKey: formatDateString(date),
         dayOfMonth: date.getDate(),
+        weekday: date.getDay(),
         monthShort: date.toLocaleDateString("en-US", { month: "short" }),
       };
     });
@@ -362,7 +364,7 @@ export function WeekSection({
     !loading && (plantSummary.count > 0 || plantSummary.unscoredMeals > 0);
 
   return (
-    <section className="mb-8 md:mb-3" data-week={weekStart}>
+    <section className="mb-8 md:mb-4" data-week={weekStart}>
       {/* Week label (mobile only — desktop reads as a continuous calendar) */}
       <div className="mb-2 flex md:hidden items-center gap-2 flex-wrap">
         <h2 className="text-base font-semibold text-muted-foreground">
@@ -387,22 +389,11 @@ export function WeekSection({
         )}
       </div>
 
-      {/* Desktop has no week header — the calendar is meant to read as one
-          continuous run of days — so the score sits flush right above its own
-          row, where it labels the week without interrupting it. */}
-      {showPlantScore && (
-        <div className="hidden md:flex justify-end px-1 mb-1">
-          <WeekPlantScore
-            summary={plantSummary}
-            weekRangeLabel={weekRangeLabel}
-          />
-        </div>
-      )}
-
       {/* Mobile reads like a calendar's day view: rows split by hairlines,
-          not a stack of floating cards. Desktop keeps its grid of cards. */}
-      <div className="grid grid-cols-1 md:grid-cols-7 md:gap-3">
-        {dayInfos.map(({ dayIndex, dateKey, dayOfMonth, monthShort }) => {
+          not a stack of floating cards. Desktop is one quiet sheet per week:
+          seven days split by hairlines, and the week's memo in the eighth. */}
+      <div className="relative grid grid-cols-1 md:grid-cols-8 md:overflow-hidden md:rounded-2xl md:border md:border-[var(--hairline)] md:bg-[var(--card)] md:shadow-[0_1px_2px_rgba(45,52,54,0.03)]">
+        {dayInfos.map(({ dayIndex, dateKey, dayOfMonth, weekday, monthShort }) => {
           const isToday = dateKey === todayKey;
           const isHighlighted = highlightDate === dateKey;
           const dayRefreshing = refreshingKey === `${weekStart}:${dayIndex}`;
@@ -419,11 +410,9 @@ export function WeekSection({
               ref={(el: HTMLDivElement | null) =>
                 registerDayElement(dateKey, el)
               }
-              className={`max-md:rounded-none max-md:bg-transparent max-md:shadow-none md:overflow-hidden md:hover:-translate-y-1 md:hover:shadow-[var(--shadow-lg)] ${
-                isToday ? "md:ring-2 md:ring-[var(--primary)]" : ""
-              } ${
+              className={`max-md:rounded-none max-md:bg-transparent max-md:shadow-none md:min-w-0 md:rounded-none md:border-r md:border-[var(--hairline)] md:bg-transparent md:shadow-none ${
                 isHighlighted
-                  ? "md:ring-2 md:ring-[var(--accent)] max-md:bg-[var(--accent-light)]/40"
+                  ? "md:bg-[var(--highlight)] max-md:bg-[var(--accent-light)]/40"
                   : ""
               }`}
             >
@@ -752,41 +741,29 @@ export function WeekSection({
 
               {/* Desktop Layout */}
               <div className="hidden md:block">
-                <div className="px-3 py-2 border-b border-[var(--border)] bg-[var(--background-alt)] rounded-t-2xl">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-lg font-semibold text-[var(--primary)]">
-                        {String(dayOfMonth).padStart(2, "0")}
-                      </span>
-                      {dayOfMonth === 1 && (
-                        <span className="text-xs font-medium uppercase text-muted-foreground">
-                          {monthShort}
+                <DayHeader
+                  dateKey={dateKey}
+                  dayOfMonth={dayOfMonth}
+                  monthShort={monthShort}
+                  weekday={weekday}
+                  showMonth={dayOfMonth === 1 || dayIndex === 0}
+                  isToday={isToday}
+                  aside={
+                    destinationByDay[dayIndex] ? (
+                      <span
+                        className="inline-flex min-w-0 items-center gap-0.5 text-[10px] font-medium text-[var(--travel)]"
+                        title={destinationByDay[dayIndex]}
+                      >
+                        <Plane className="size-2.5 shrink-0" />
+                        <span className="truncate">
+                          {destinationByDay[dayIndex]}
                         </span>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-1 min-w-0">
-                      {destinationByDay[dayIndex] && (
-                        <Badge
-                          variant="travel"
-                          className="text-[10px] px-1.5 py-0.5 min-w-0"
-                          title={destinationByDay[dayIndex]}
-                        >
-                          <Plane className="w-2.5 h-2.5 shrink-0" />
-                          <span className="truncate">
-                            {destinationByDay[dayIndex]}
-                          </span>
-                        </Badge>
-                      )}
-                      {isToday && (
-                        <Badge className="bg-[var(--primary)] text-white text-[10px]">
-                          Today
-                        </Badge>
-                      )}
-                    </div>
-                  </div>
-                </div>
+                      </span>
+                    ) : null
+                  }
+                />
 
-                <CardContent className="p-2 space-y-2 min-h-[160px] bg-white rounded-b-2xl">
+                <CardContent className="min-h-[168px] space-y-1 px-1.5 pb-2 pt-1">
                   {loading ? (
                     <div className="space-y-2 pt-1">
                       <Skeleton className="h-16 rounded-lg" />
@@ -809,254 +786,173 @@ export function WeekSection({
                         const plannedTimeLabel = formatItemTime(item);
                         const isExpanded = expandedIds.has(item.id);
 
-                        // Quick note (desktop)
-                        if (isQuickNote) {
-                          const canExpand = !!item.notes?.trim();
-                          return (
-                            <div
-                              key={item.id}
-                              className="group relative bg-[var(--accent-light)] rounded-lg overflow-hidden p-2"
-                            >
-                              <div className="relative flex flex-col gap-1">
-                                <div className="flex items-center gap-1 flex-wrap">
-                                  <FileText className="w-3 h-3 text-[var(--accent)]" />
-                                  {plannedTimeLabel && (
-                                    <span className="surface-inset inline-flex items-center rounded-full px-1.5 py-0.5 text-[8px] font-semibold text-[var(--foreground)]">
-                                      {plannedTimeLabel}
-                                    </span>
+                        // Hover actions, shared by notes and saved items.
+                        // Stop the click reaching the row's expand toggle.
+                        const stop =
+                          (fn: () => void) => (e: React.MouseEvent) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            fn();
+                          };
+                        const actionClass =
+                          "inline-flex h-5 items-center gap-0.5 rounded-md bg-[var(--card)] px-1 text-[9px] font-semibold text-[var(--ink-soft)] shadow-[0_0_0_1px_var(--hairline),0_1px_2px_rgba(45,52,54,0.06)] hover:text-[var(--ink)]";
+                        const actions = (
+                          <div className="absolute right-0.5 top-0.5 z-10 flex gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+                            {isAutoEvent ? (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={stop(() =>
+                                    onShareAutoEvent(ownItem!, weekStart),
                                   )}
-                                  {isShared && (
-                                    <span
-                                      className="surface-inset inline-flex items-center rounded px-1 py-0.5 text-[8px] font-medium text-[var(--foreground)]"
-                                    >
-                                      {sharedItem?.owner_name}
-                                    </span>
+                                  className={actionClass}
+                                  title="Share"
+                                >
+                                  <Users className="size-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={stop(() =>
+                                    hideAutoEvent(item.content_id!),
                                   )}
-                                </div>
-                                <p className="flex items-start justify-between gap-0.5 text-xs font-medium">
-                                  <span
-                                    className={isExpanded ? "" : "line-clamp-2"}
-                                  >
-                                    {item.note_title}
-                                  </span>
-                                  {canExpand && (
-                                    <ExpandChevron
-                                      expanded={isExpanded}
-                                      className="w-3 h-3"
-                                    />
-                                  )}
-                                </p>
-                                {canExpand && (
-                                  <ExpandToggle
-                                    expanded={isExpanded}
-                                    label={item.note_title!}
-                                    onToggle={() => toggleExpanded(item.id)}
-                                  />
+                                  className={actionClass}
+                                  title="Hide from plan"
+                                >
+                                  <X className="size-3" />
+                                </button>
+                              </>
+                            ) : isShared ? (
+                              <button
+                                type="button"
+                                onClick={stop(() =>
+                                  onLeaveShared(item.id, weekStart),
                                 )}
-                              </div>
-                              {canExpand && (
-                                <SlideOpen open={isExpanded}>
-                                  <div className="pt-1.5">
-                                    <PlanItemDetails
-                                      item={item}
-                                      weekStart={weekStart}
-                                      compact
-                                    />
-                                  </div>
-                                </SlideOpen>
-                              )}
-                              <div className="absolute top-1 right-1 z-10 flex gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                                {isShared ? (
-                                  <Button
-                                    variant="ghost"
-                                    size="icon-sm"
-                                    onClick={() =>
-                                      onLeaveShared(item.id, weekStart)
-                                    }
-                                    className="size-5 surface-raised rounded text-[10px] hover:bg-[var(--card)]"
-                                    title="Leave"
-                                  >
-                                    <Hand className="size-3" />
-                                  </Button>
-                                ) : (
-                                  <>
-                                    <Button
-                                      variant="ghost"
-                                      size="sm"
-                                      onClick={() => onOpenShare(ownItem!)}
-                                      className="h-5 gap-0.5 surface-raised rounded px-1.5 text-[9px] font-semibold hover:bg-[var(--card)]"
-                                      title="Share"
-                                    >
-                                      <Users className="size-3" />
-                                      {ownItem?.shared_with?.length
-                                        ? ownItem.shared_with.length
-                                        : "Share"}
-                                    </Button>
-                                    <Button
-                                      variant="ghost"
-                                      size="icon-sm"
-                                      onClick={() =>
-                                        onOpenEdit(ownItem!, dateKey)
-                                      }
-                                      className="size-5 surface-raised rounded text-[10px] hover:bg-[var(--card)]"
-                                      title="Edit"
-                                    >
-                                      <Pencil className="size-3" />
-                                    </Button>
-                                  </>
-                                )}
-                              </div>
-                            </div>
-                          );
-                        }
-
-                        const ui = categoryUI(
-                          item.content?.category || "other",
+                                className={actionClass}
+                                title="Leave"
+                              >
+                                <Hand className="size-3" />
+                              </button>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={stop(() => onOpenShare(ownItem!))}
+                                  className={actionClass}
+                                  title={
+                                    ownItem?.shared_with?.length
+                                      ? `Shared with ${ownItem.shared_with.length}`
+                                      : "Share"
+                                  }
+                                >
+                                  <Users className="size-3" />
+                                  {!!ownItem?.shared_with?.length &&
+                                    ownItem.shared_with.length}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={stop(() =>
+                                    onOpenEdit(ownItem!, dateKey),
+                                  )}
+                                  className={actionClass}
+                                  title="Edit"
+                                >
+                                  <Pencil className="size-3" />
+                                </button>
+                              </>
+                            )}
+                          </div>
                         );
-                        const Icon = ui.icon;
 
-                        // Content item (desktop) — header tinted like the
-                        // mobile card, with the category's icon as its label.
+                        // A line in the planner: the time in the margin, a
+                        // dot in the category's colour, then the entry.
+                        const ui = categoryUI(
+                          isQuickNote ? "other" : item.content?.category || "other",
+                        );
+                        const title = isQuickNote
+                          ? item.note_title!
+                          : item.content?.title;
+                        const canExpand = isQuickNote
+                          ? !!item.notes?.trim()
+                          : true;
+
                         return (
                           <div
                             key={item.id}
-                            className="group relative bg-white rounded-lg overflow-hidden border border-[var(--border)]"
+                            className="group relative rounded-lg px-1.5 py-1.5 transition-colors hover:bg-[var(--background)]"
                           >
-                            <ExpandToggle
-                              expanded={isExpanded}
-                              label={item.content?.title ?? "item"}
-                              onToggle={() => toggleExpanded(item.id)}
-                            />
-                            <div className={`flex items-center justify-between px-2 pt-2 pb-1 ${ui.bg}`}>
-                              <div className="flex items-center gap-1 flex-wrap">
-                                <Icon
-                                  className={`w-3 h-3 ${ui.text}`}
-                                  aria-label={ui.label}
-                                />
+                            {canExpand && (
+                              <ExpandToggle
+                                expanded={isExpanded}
+                                label={title ?? "item"}
+                                onToggle={() => toggleExpanded(item.id)}
+                              />
+                            )}
+                            {(plannedTimeLabel || isShared) && (
+                              <p className="mb-0.5 flex min-w-0 items-center gap-1 text-[10px] leading-[14px] tabular-nums text-[var(--ink-soft)]">
                                 {plannedTimeLabel && (
-                                  <span className="surface-inset inline-flex items-center rounded-full px-1.5 py-0.5 text-[8px] font-semibold text-[var(--foreground)]">
+                                  <span className="shrink-0 whitespace-nowrap">
                                     {plannedTimeLabel}
                                   </span>
                                 )}
                                 {isShared && (
-                                  <span
-                                    className="surface-inset inline-flex items-center rounded px-1 py-0.5 text-[8px] font-medium text-[var(--foreground)]"
-                                  >
+                                  <span className="min-w-0 truncate">
+                                    {plannedTimeLabel ? "· " : ""}from{" "}
                                     {sharedItem?.owner_name}
                                   </span>
                                 )}
-                              </div>
-                              <div className="relative z-10 flex gap-0.5">
-                                {isAutoEvent ? (
-                                  <>
-                                    <Button
-                                      variant="ghost"
-                                      size="sm"
-                                      onClick={(e) => {
-                                        e.preventDefault();
-                                        e.stopPropagation();
-                                        onShareAutoEvent(ownItem!, weekStart);
-                                      }}
-                                      className="h-5 gap-0.5 surface-raised rounded px-1.5 text-[9px] font-semibold hover:bg-[var(--card)]"
-                                      title="Share"
-                                    >
-                                      <Users className="size-3" />
-                                      Share
-                                    </Button>
-                                    <Button
-                                      variant="ghost"
-                                      size="icon-sm"
-                                      onClick={(e) => {
-                                        e.preventDefault();
-                                        e.stopPropagation();
-                                        hideAutoEvent(item.content_id!);
-                                      }}
-                                      className="size-5 surface-raised rounded text-[10px] hover:bg-[var(--card)]"
-                                      title="Hide from plan"
-                                    >
-                                      <X className="size-3" />
-                                    </Button>
-                                  </>
-                                ) : isShared ? (
-                                  <Button
-                                    variant="ghost"
-                                    size="icon-sm"
-                                    onClick={(e) => {
-                                      e.preventDefault();
-                                      e.stopPropagation();
-                                      onLeaveShared(item.id, weekStart);
-                                    }}
-                                    className="size-5 surface-raised rounded text-[10px] hover:bg-[var(--card)]"
-                                    title="Leave"
-                                  >
-                                    <Hand className="size-3" />
-                                  </Button>
-                                ) : (
-                                  <>
-                                    <Button
-                                      variant="ghost"
-                                      size="sm"
-                                      onClick={(e) => {
-                                        e.preventDefault();
-                                        e.stopPropagation();
-                                        onOpenShare(ownItem!);
-                                      }}
-                                      className="h-5 gap-0.5 surface-raised rounded px-1.5 text-[9px] font-semibold hover:bg-[var(--card)]"
-                                      title="Share"
-                                    >
-                                      <Users className="size-3" />
-                                      {ownItem?.shared_with?.length
-                                        ? ownItem.shared_with.length
-                                        : "Share"}
-                                    </Button>
-                                    <Button
-                                      variant="ghost"
-                                      size="icon-sm"
-                                      onClick={(e) => {
-                                        e.preventDefault();
-                                        e.stopPropagation();
-                                        onOpenEdit(ownItem!, dateKey);
-                                      }}
-                                      className="size-5 surface-raised rounded text-[10px] hover:bg-[var(--card)]"
-                                      title="Edit"
-                                    >
-                                      <Pencil className="size-3" />
-                                    </Button>
-                                  </>
-                                )}
-                              </div>
-                            </div>
-                            {item.content?.thumbnail_url && (
-                              <SmartImage
-                                src={item.content.thumbnail_url}
-                                category={item.content.category}
-                                className="w-full h-20"
-                              />
-                            )}
-                            <div className={`p-2 pt-1.5 ${ui.bg}`}>
-                              <p className="flex items-start justify-between gap-0.5 text-xs font-medium">
-                                <span
-                                  className={isExpanded ? "" : "line-clamp-2"}
-                                >
-                                  {item.content?.title}
-                                </span>
-                                <ExpandChevron
-                                  expanded={isExpanded}
-                                  className="w-3 h-3"
-                                />
                               </p>
-                            </div>
-                            {/* Above the stretched toggle, so the Maps and
-                                Open links inside take their own taps. */}
-                            <SlideOpen open={isExpanded}>
-                              <div className="relative z-10 border-t border-[var(--border)] px-2 py-2">
-                                <PlanItemDetails
-                                  item={item}
-                                  weekStart={weekStart}
-                                  compact
+                            )}
+                            <p className="flex items-start gap-2 text-[12.5px] leading-[17px] text-[var(--ink)]">
+                              {isQuickNote ? (
+                                <PenLine
+                                  aria-label="Note"
+                                  className="mt-[3px] size-2.5 shrink-0 text-[var(--accent)]"
                                 />
-                              </div>
-                            </SlideOpen>
+                              ) : (
+                                <>
+                                  {/* A small photo stands in for the dot
+                                      where the columns are wide enough: it
+                                      says what the thing is without
+                                      shouting. */}
+                                  {item.content?.thumbnail_url && (
+                                    <SmartImage
+                                      src={item.content.thumbnail_url}
+                                      category={item.content.category}
+                                      className="mt-px hidden size-7 rounded-md xl:block"
+                                      iconClassName="size-3"
+                                    />
+                                  )}
+                                  <span
+                                    aria-label={ui.label}
+                                    className={`mt-[5px] size-[7px] shrink-0 rounded-full bg-current ${ui.text} ${
+                                      item.content?.thumbnail_url ? "xl:hidden" : ""
+                                    }`}
+                                  />
+                                </>
+                              )}
+                              <span
+                                lang="en"
+                                className={`min-w-0 flex-1 break-words hyphens-auto ${
+                                  isExpanded ? "" : "line-clamp-3"
+                                } ${isQuickNote ? "" : "font-medium"}`}
+                              >
+                                {title}
+                              </span>
+                            </p>
+                            {canExpand && (
+                              // Above the stretched toggle, so the Maps and
+                              // Open links inside take their own taps.
+                              <SlideOpen open={isExpanded}>
+                                <div className="relative z-10 mt-1.5 border-t border-[var(--hairline)] pt-1.5">
+                                  <PlanItemDetails
+                                    item={item}
+                                    weekStart={weekStart}
+                                    compact
+                                  />
+                                </div>
+                              </SlideOpen>
+                            )}
+                            {actions}
                           </div>
                         );
                       })}
@@ -1084,14 +980,18 @@ export function WeekSection({
                         />
                       )}
 
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="w-full h-7 text-xs border border-dashed border-[var(--border)] rounded-lg hover:bg-[var(--muted)] text-muted-foreground"
+                      {/* A blank line waiting to be written on. */}
+                      <button
+                        type="button"
                         onClick={() => onOpenAdd(dateKey)}
+                        aria-label={`Add to ${daysFull[dayIndex]}`}
+                        className="group/add flex h-[14px] w-full items-center gap-1 rounded-sm px-1 text-[10px] text-[var(--ink-soft)]/60 transition-colors hover:text-[var(--primary)] focus-visible:text-[var(--primary)] focus-visible:outline-none"
                       >
-                        <Plus className="w-3 h-3" />
-                      </Button>
+                        <Plus className="size-3" />
+                        <span className="opacity-0 transition-opacity group-hover/add:opacity-100 group-focus-visible/add:opacity-100">
+                          add
+                        </span>
+                      </button>
                     </>
                   )}
                 </CardContent>
@@ -1099,6 +999,26 @@ export function WeekSection({
             </Card>
           );
         })}
+        <div className="hidden bg-[var(--background)]/60 md:block">
+          <MemoColumn
+            weekStart={weekStart}
+            weekDateKeys={dayInfos.map((d) => d.dateKey)}
+            todayKey={todayKey}
+          >
+            {showPlantScore && (
+              <WeekPlantScore
+                summary={plantSummary}
+                weekRangeLabel={weekRangeLabel}
+              />
+            )}
+            {sharedCount > 0 && (
+              <p className="flex items-center gap-1 text-[10px] text-[var(--ink-soft)]">
+                <Users className="size-3" />
+                {sharedCount} shared with you
+              </p>
+            )}
+          </MemoColumn>
+        </div>
       </div>
     </section>
   );
