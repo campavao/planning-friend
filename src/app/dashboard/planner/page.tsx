@@ -1831,9 +1831,7 @@ function PlannerContent() {
   // until the focused date resolved meant the header tore down and slid back
   // in every single time you tapped the Plan tab.
   return (
-    // On a desktop the weeks are notebook spreads, so the page behind them is
-    // the desk they sit on.
-    <main className="min-h-screen pb-28 md:pb-8 bg-background md:bg-[var(--desk)]">
+    <main className="min-h-screen pb-28 md:pb-8 bg-background">
       {/* Header */}
       <div
         ref={headerRef}
@@ -1943,17 +1941,17 @@ function PlannerContent() {
         </div>
       </div>
 
-      {/* Month index tabs down the page's edge, as on a planner: tap one to
-          turn to that month. Only where the window leaves room beside the
-          spread for them to stick out. */}
+      {/* The planner's month index, as a quiet rail beside the weeks: tap a
+          month to turn to it. Only where the window leaves room for it. */}
       <nav
         aria-label="Months"
-        className="fixed top-1/2 z-10 hidden -translate-y-1/2 flex-col gap-[3px] min-[1320px]:flex"
-        style={{ right: "calc((100vw - 80rem) / 2 + 1.5rem - 2.25rem)" }}
+        className="fixed top-1/2 z-10 hidden -translate-y-1/2 flex-col items-start gap-0.5 min-[1360px]:flex"
+        style={{ right: "calc((100vw - 80rem) / 2 + 1.5rem - 3rem)" }}
       >
         {MONTH_TABS.map((label, month) => {
           const year = (anchorDate || todayKey).slice(0, 4);
-          const active = Number((anchorDate || todayKey).slice(5, 7)) - 1 === month;
+          const active =
+            Number((anchorDate || todayKey).slice(5, 7)) - 1 === month;
           return (
             <button
               key={label}
@@ -1963,13 +1961,19 @@ function PlannerContent() {
               onClick={() =>
                 jumpToDate(`${year}-${String(month + 1).padStart(2, "0")}-01`)
               }
-              className={`h-7 w-9 rounded-r-md text-[10px] font-semibold tabular-nums shadow-[1px_1px_2px_rgba(60,50,40,0.12)] transition-all ${
+              className={`flex h-6 items-center gap-1.5 rounded-md px-1.5 text-[10px] font-medium uppercase tracking-[0.12em] transition-colors ${
                 active
-                  ? "translate-x-1 bg-[var(--paper)] text-[var(--primary)]"
-                  : "bg-[var(--paper)]/70 text-[var(--ink-soft)] hover:translate-x-0.5 hover:bg-[var(--paper)]"
+                  ? "text-[var(--primary)]"
+                  : "text-[var(--ink-soft)]/70 hover:text-[var(--ink)]"
               }`}
             >
-              {month + 1}
+              <span
+                aria-hidden
+                className={`h-px transition-all ${
+                  active ? "w-3 bg-[var(--primary)]" : "w-1.5 bg-current"
+                }`}
+              />
+              {label.slice(0, 3)}
             </button>
           );
         })}

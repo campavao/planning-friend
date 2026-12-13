@@ -30,11 +30,7 @@ import { planItemMeta } from "@/lib/plan-item-details";
 import { PlanItemDetails } from "./PlanItemDetails";
 import { SuggestionStrip } from "./SuggestionStrip";
 import { WeekPlantScore } from "./WeekPlantScore";
-import {
-  MemoColumn,
-  PaperDayHeader,
-  TapedPhoto,
-} from "./PlannerPaper";
+import { DayHeader, MemoColumn } from "./PlannerPaper";
 import {
   formatItemTime,
   getItemDateKey,
@@ -368,7 +364,7 @@ export function WeekSection({
     !loading && (plantSummary.count > 0 || plantSummary.unscoredMeals > 0);
 
   return (
-    <section className="mb-8 md:mb-6" data-week={weekStart}>
+    <section className="mb-8 md:mb-4" data-week={weekStart}>
       {/* Week label (mobile only — desktop reads as a continuous calendar) */}
       <div className="mb-2 flex md:hidden items-center gap-2 flex-wrap">
         <h2 className="text-base font-semibold text-muted-foreground">
@@ -394,13 +390,9 @@ export function WeekSection({
       </div>
 
       {/* Mobile reads like a calendar's day view: rows split by hairlines,
-          not a stack of floating cards. Desktop is a notebook spread: four
-          columns to a page on graph paper, the week's memo in the last. */}
-      <div className="paper-grid-md relative grid grid-cols-1 md:grid-cols-8 md:overflow-hidden md:rounded-[4px] md:shadow-[0_1px_2px_rgba(60,50,40,0.08),0_10px_28px_rgba(60,50,40,0.10)]">
-        <div
-          aria-hidden
-          className="paper-spine pointer-events-none absolute inset-y-0 left-1/2 z-[1] hidden w-12 -translate-x-1/2 md:block"
-        />
+          not a stack of floating cards. Desktop is one quiet sheet per week:
+          seven days split by hairlines, and the week's memo in the eighth. */}
+      <div className="relative grid grid-cols-1 md:grid-cols-8 md:overflow-hidden md:rounded-2xl md:border md:border-[var(--hairline)] md:bg-[var(--card)] md:shadow-[0_1px_2px_rgba(45,52,54,0.03)]">
         {dayInfos.map(({ dayIndex, dateKey, dayOfMonth, weekday, monthShort }) => {
           const isToday = dateKey === todayKey;
           const isHighlighted = highlightDate === dateKey;
@@ -418,12 +410,9 @@ export function WeekSection({
               ref={(el: HTMLDivElement | null) =>
                 registerDayElement(dateKey, el)
               }
-              className={`max-md:rounded-none max-md:bg-transparent max-md:shadow-none md:min-w-0 md:rounded-none md:bg-transparent md:shadow-none md:border-[var(--paper-rule)] ${
-                // The fold stands in for a rule between the two pages.
-                dayIndex === 3 ? "" : "md:border-r"
-              } ${
+              className={`max-md:rounded-none max-md:bg-transparent max-md:shadow-none md:min-w-0 md:rounded-none md:border-r md:border-[var(--hairline)] md:bg-transparent md:shadow-none ${
                 isHighlighted
-                  ? "md:bg-[var(--highlighter)] max-md:bg-[var(--accent-light)]/40"
+                  ? "md:bg-[var(--highlight)] max-md:bg-[var(--accent-light)]/40"
                   : ""
               }`}
             >
@@ -752,7 +741,8 @@ export function WeekSection({
 
               {/* Desktop Layout */}
               <div className="hidden md:block">
-                <PaperDayHeader
+                <DayHeader
+                  dateKey={dateKey}
                   dayOfMonth={dayOfMonth}
                   monthShort={monthShort}
                   weekday={weekday}
@@ -773,7 +763,7 @@ export function WeekSection({
                   }
                 />
 
-                <CardContent className="min-h-[182px] space-y-[7px] px-2 pb-2 pt-[7px]">
+                <CardContent className="min-h-[168px] space-y-1 px-1.5 pb-2 pt-1">
                   {loading ? (
                     <div className="space-y-2 pt-1">
                       <Skeleton className="h-16 rounded-lg" />
@@ -781,7 +771,7 @@ export function WeekSection({
                     </div>
                   ) : (
                     <>
-                      {itemsByDay[dayIndex].map((item, itemIndex) => {
+                      {itemsByDay[dayIndex].map((item) => {
                         const isShared = item.isSharedWithMe;
                         const isAutoEvent =
                           !isShared &&
@@ -805,7 +795,7 @@ export function WeekSection({
                             fn();
                           };
                         const actionClass =
-                          "inline-flex h-5 items-center gap-0.5 rounded-sm bg-[var(--paper)] px-1 text-[9px] font-semibold text-[var(--ink-soft)] shadow-[0_0_0_1px_var(--paper-rule)] hover:text-[var(--ink)]";
+                          "inline-flex h-5 items-center gap-0.5 rounded-md bg-[var(--card)] px-1 text-[9px] font-semibold text-[var(--ink-soft)] shadow-[0_0_0_1px_var(--hairline),0_1px_2px_rgba(45,52,54,0.06)] hover:text-[var(--ink)]";
                         const actions = (
                           <div className="absolute right-0.5 top-0.5 z-10 flex gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
                             {isAutoEvent ? (
@@ -888,7 +878,7 @@ export function WeekSection({
                         return (
                           <div
                             key={item.id}
-                            className="group relative rounded-sm px-1 py-[3px] transition-colors hover:bg-[var(--paper-grid)]"
+                            className="group relative rounded-lg px-1.5 py-1.5 transition-colors hover:bg-[var(--background)]"
                           >
                             {canExpand && (
                               <ExpandToggle
@@ -898,47 +888,62 @@ export function WeekSection({
                               />
                             )}
                             {(plannedTimeLabel || isShared) && (
-                              <p className="flex items-center gap-1 text-[9.5px] leading-[14px] tabular-nums text-[var(--ink-soft)]">
-                                {plannedTimeLabel}
+                              <p className="mb-0.5 flex min-w-0 items-center gap-1 text-[10px] leading-[14px] tabular-nums text-[var(--ink-soft)]">
+                                {plannedTimeLabel && (
+                                  <span className="shrink-0 whitespace-nowrap">
+                                    {plannedTimeLabel}
+                                  </span>
+                                )}
                                 {isShared && (
-                                  <span className="truncate">
-                                    · from {sharedItem?.owner_name}
+                                  <span className="min-w-0 truncate">
+                                    {plannedTimeLabel ? "· " : ""}from{" "}
+                                    {sharedItem?.owner_name}
                                   </span>
                                 )}
                               </p>
                             )}
-                            <p className="flex items-start gap-1.5 text-[12.5px] leading-[16px] text-[var(--ink)]">
+                            <p className="flex items-start gap-2 text-[12.5px] leading-[17px] text-[var(--ink)]">
                               {isQuickNote ? (
                                 <PenLine
                                   aria-label="Note"
                                   className="mt-[3px] size-2.5 shrink-0 text-[var(--accent)]"
                                 />
                               ) : (
-                                <span
-                                  aria-label={ui.label}
-                                  className={`mt-[5px] size-[7px] shrink-0 rounded-full bg-current ${ui.text}`}
-                                />
+                                <>
+                                  {/* A small photo stands in for the dot
+                                      where the columns are wide enough: it
+                                      says what the thing is without
+                                      shouting. */}
+                                  {item.content?.thumbnail_url && (
+                                    <SmartImage
+                                      src={item.content.thumbnail_url}
+                                      category={item.content.category}
+                                      className="mt-px hidden size-7 rounded-md xl:block"
+                                      iconClassName="size-3"
+                                    />
+                                  )}
+                                  <span
+                                    aria-label={ui.label}
+                                    className={`mt-[5px] size-[7px] shrink-0 rounded-full bg-current ${ui.text} ${
+                                      item.content?.thumbnail_url ? "xl:hidden" : ""
+                                    }`}
+                                  />
+                                </>
                               )}
                               <span
-                                className={`min-w-0 flex-1 [overflow-wrap:anywhere] ${
+                                lang="en"
+                                className={`min-w-0 flex-1 break-words hyphens-auto ${
                                   isExpanded ? "" : "line-clamp-3"
                                 } ${isQuickNote ? "" : "font-medium"}`}
                               >
                                 {title}
                               </span>
                             </p>
-                            {!isQuickNote && item.content?.thumbnail_url && (
-                              <TapedPhoto
-                                src={item.content.thumbnail_url}
-                                category={item.content.category}
-                                index={itemIndex}
-                              />
-                            )}
                             {canExpand && (
                               // Above the stretched toggle, so the Maps and
                               // Open links inside take their own taps.
                               <SlideOpen open={isExpanded}>
-                                <div className="relative z-10 mt-1 border-t border-dashed border-[var(--paper-rule)] pt-1.5">
+                                <div className="relative z-10 mt-1.5 border-t border-[var(--hairline)] pt-1.5">
                                   <PlanItemDetails
                                     item={item}
                                     weekStart={weekStart}
@@ -994,7 +999,7 @@ export function WeekSection({
             </Card>
           );
         })}
-        <div className="hidden md:block">
+        <div className="hidden bg-[var(--background)]/60 md:block">
           <MemoColumn
             weekStart={weekStart}
             weekDateKeys={dayInfos.map((d) => d.dateKey)}

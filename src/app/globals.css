@@ -146,18 +146,15 @@
   --shadow-warm: 0 4px 20px rgba(224, 123, 84, 0.15);
   --shadow-card: 0 2px 8px rgba(45, 52, 54, 0.06), 0 8px 24px rgba(45, 52, 54, 0.08);
 
-  /* Planner paper (desktop) — a Hobonichi-style notebook: cream, thin-ruled
-     graph paper, ink that isn't quite black, and the calendar's own blue
-     Saturdays and red Sundays. */
-  --desk: #EAE3D7;
-  --paper: #FDFBF6;
-  --paper-grid: rgba(120, 140, 160, 0.13);
-  --paper-rule: rgba(90, 100, 110, 0.28);
-  --ink: #3A3D40;
-  --ink-soft: #8A8F94;
-  --sunday: #D4524A;
-  --saturday: #4D7BB5;
-  --highlighter: rgba(255, 228, 120, 0.55);
+  /* Desktop planner — Hobonichi's restraint, made for a screen: quiet
+     hairlines instead of ruled paper, ink that isn't quite black, and the
+     calendar's own blue Saturdays and red Sundays, softened. */
+  --hairline: #EEE9E1;
+  --ink: #34383B;
+  --ink-soft: #8D9196;
+  --sunday: #C9574F;
+  --saturday: #4F79AE;
+  --highlight: rgba(240, 168, 104, 0.12);
 }
 
 @layer base {
@@ -586,58 +583,4 @@
 .font-mono {
   font-family: var(--font-sans);
   font-weight: 500;
-}
-
-
-/* ============================================
-   Planner paper (desktop)
-   ============================================ */
-
-/* 14px squares — about the 3.7mm grid of a planner page at screen size.
-   Desktop only: the phone keeps its plain day list. */
-@media (min-width: 48rem) {
-  .paper-grid-md {
-    background-color: var(--paper);
-    background-image:
-      linear-gradient(to right, var(--paper-grid) 1px, transparent 1px),
-      linear-gradient(to bottom, var(--paper-grid) 1px, transparent 1px);
-    background-size: 14px 14px;
-    background-position: -1px -1px;
-  }
-}
-
-/* The fold between the two pages of a spread. */
-.paper-spine {
-  background: linear-gradient(
-    to right,
-    transparent,
-    rgba(60, 50, 40, 0.05) 40%,
-    rgba(60, 50, 40, 0.12) 50%,
-    rgba(60, 50, 40, 0.05) 60%,
-    transparent
-  );
-}
-
-/* Washi tape holding a photo to the page. */
-.washi-tape {
-  background-image: repeating-linear-gradient(
-    -45deg,
-    rgba(255, 255, 255, 0.35) 0 4px,
-    transparent 4px 8px
-  );
-  opacity: 0.85;
-  mask-image: linear-gradient(to right, transparent 0, black 3px, black calc(100% - 3px), transparent 100%);
-}
-
-/* Today's ring draws itself once, like a pen going round. */
-.hand-draw {
-  stroke-dasharray: 1;
-  stroke-dashoffset: 1;
-  animation: hand-draw 0.7s cubic-bezier(0.65, 0, 0.35, 1) 0.15s forwards;
-}
-@keyframes hand-draw {
-  to { stroke-dashoffset: 0; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .hand-draw { animation: none; stroke-dashoffset: 0; }
 }

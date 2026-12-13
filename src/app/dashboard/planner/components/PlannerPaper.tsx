@@ -1,15 +1,13 @@
 "use client";
 
-import { SmartImage } from "@/components/ui/smart-image";
-import { categoryUI } from "@/lib/categories";
 import { formatDateString, parseDateString } from "@/lib/date-utils";
 import { cn } from "@/lib/utils";
 
 /**
- * The desktop planner as a notebook — the pieces that make a week read like
- * a two-page spread in a Hobonichi-style planner: light numerals, blue
- * Saturdays and red Sundays, a hand-drawn ring around today, photos taped in,
- * and a memo column with the month at a glance.
+ * The desktop planner's quieter details, in the spirit of a Hobonichi planner
+ * rethought for a screen rather than drawn as paper: light numerals, softened
+ * blue Saturdays and red Sundays, the moon's phase on the days it turns, and a
+ * memo column with the month at a glance and a line to end the week on.
  */
 
 /** Saturday blue, Sunday red, everything else in ink. */
@@ -19,37 +17,74 @@ export function weekdayInk(weekday: number): string {
   return "text-[var(--ink)]";
 }
 
+const SYNODIC_MONTH = 29.530588853;
+/** A new moon to count from: 2000-01-06 18:14 UTC. */
+const KNOWN_NEW_MOON = Date.UTC(2000, 0, 6, 18, 14);
+
+export type MoonPhase = "new" | "first" | "full" | "last";
+
 /**
- * A pen ring around today's date — drawn, not a perfect circle: it overshoots
- * where it closes, the way a ring drawn in one stroke does.
+ * The moon's phase on a day, if it turns that day: "new", "first", "full" or
+ * "last" quarter. Counted from a known new moon by the mean synodic month —
+ * within a few hours of the almanac, which is plenty to mark the right day.
  */
-export function HandCircle({ className }: { className?: string }) {
+export function moonPhaseOn(dateKey: string): MoonPhase | null {
+  const [y, m, d] = dateKey.split("-").map(Number);
+  // Noon, so the day is judged by its middle rather than its edge.
+  const age =
+    ((((Date.UTC(y, m - 1, d, 12) - KNOWN_NEW_MOON) / 86400000) %
+      SYNODIC_MONTH) +
+      SYNODIC_MONTH) %
+    SYNODIC_MONTH;
+  const near = (target: number) => {
+    const delta = Math.abs(age - target);
+    return Math.min(delta, SYNODIC_MONTH - delta) < 0.5;
+  };
+  if (near(0)) return "new";
+  if (near(SYNODIC_MONTH / 4)) return "first";
+  if (near(SYNODIC_MONTH / 2)) return "full";
+  if (near((SYNODIC_MONTH * 3) / 4)) return "last";
+  return null;
+}
+
+const MOON_LABEL: Record<MoonPhase, string> = {
+  new: "New moon",
+  first: "First quarter",
+  full: "Full moon",
+  last: "Last quarter",
+};
+
+/** A small moon, drawn rather than an emoji so it sits in the ink colours. */
+function Moon({ phase }: { phase: MoonPhase }) {
   return (
     <svg
-      aria-hidden
-      viewBox="0 0 60 44"
-      className={cn(
-        "pointer-events-none absolute -left-1.5 -top-1.5 h-[calc(100%+12px)] w-[calc(100%+14px)] overflow-visible text-[var(--primary)]",
-        className,
-      )}
-      preserveAspectRatio="none"
+      viewBox="0 0 12 12"
+      className="size-2.5 shrink-0 text-[var(--ink-soft)]"
+      role="img"
+      aria-label={MOON_LABEL[phase]}
     >
-      <path
-        d="M41 5 C 24 1, 6 8, 5 22 C 4 36, 24 42, 38 39 C 52 36, 57 24, 52 13 C 48 6, 38 3, 27 5"
-        fill="none"
+      <title>{MOON_LABEL[phase]}</title>
+      <circle
+        cx="6"
+        cy="6"
+        r="5"
+        fill={phase === "new" ? "currentColor" : "none"}
         stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        vectorEffect="non-scaling-stroke"
-        pathLength={1}
-        className="hand-draw"
+        strokeWidth="1"
       />
+      {phase === "first" && (
+        <path d="M6 1 A5 5 0 0 1 6 11 Z" fill="currentColor" />
+      )}
+      {phase === "last" && (
+        <path d="M6 1 A5 5 0 0 0 6 11 Z" fill="currentColor" />
+      )}
     </svg>
   );
 }
 
-/** The top of a day's column: the date, large and light, and where you are. */
-export function PaperDayHeader({
+/** The top of a day's column: the date, light and large, and what's special. */
+export function DayHeader({
+  dateKey,
   dayOfMonth,
   monthShort,
   weekday,
@@ -57,6 +92,7 @@ export function PaperDayHeader({
   isToday,
   aside,
 }: {
+  dateKey: string;
   dayOfMonth: number;
   monthShort: string;
   /** 0 = Sunday … 6 = Saturday. */
@@ -67,77 +103,34 @@ export function PaperDayHeader({
   /** Right-hand slot: a travel destination, etc. */
   aside?: React.ReactNode;
 }) {
+  const moon = moonPhaseOn(dateKey);
   return (
-    <div className="flex h-[42px] items-end justify-between gap-1 border-b border-[var(--paper-rule)] px-3 pb-1">
-      <div className="flex items-baseline gap-1.5">
+    <div className="flex h-11 items-center justify-between gap-1 px-2.5 pt-1">
+      <div className="flex min-w-0 items-center gap-1.5">
         <span
           className={cn(
-            "relative text-[26px] font-light leading-none tabular-nums tracking-tight",
-            weekdayInk(weekday),
+            "inline-flex h-8 min-w-8 items-center justify-center leading-none tabular-nums tracking-tight",
+            isToday
+              ? "rounded-full bg-[var(--primary)] px-1.5 text-[16px] font-medium text-white"
+              : cn("text-[22px] font-light", weekdayInk(weekday)),
           )}
         >
           {dayOfMonth}
-          {isToday && <HandCircle />}
         </span>
+        {isToday && <span className="sr-only">Today</span>}
         {showMonth && (
-          <span
-            className={cn(
-              "text-[9px] font-semibold uppercase tracking-[0.16em] text-[var(--ink-soft)]",
-              // Clear of the ring's right edge.
-              isToday && "ml-1",
-            )}
-          >
+          <span className="text-[9px] font-semibold uppercase tracking-[0.16em] text-[var(--ink-soft)]">
             {monthShort}
           </span>
         )}
-        {isToday && <span className="sr-only">Today</span>}
+        {moon && <Moon phase={moon} />}
       </div>
       <div className="flex min-w-0 items-center">{aside}</div>
     </div>
   );
 }
 
-/**
- * A photo taped into the column: a white-bordered print, tilted a little one
- * way or the other, with a strip of the category's washi tape across the top.
- */
-export function TapedPhoto({
-  src,
-  category,
-  index,
-}: {
-  src: string;
-  category: string | null | undefined;
-  index: number;
-}) {
-  const ui = categoryUI(category ?? "other");
-  const tilt = index % 2 === 0 ? "-rotate-[1.5deg]" : "rotate-[1.25deg]";
-  const tapeTilt = index % 2 === 0 ? "rotate-[-5deg]" : "rotate-[4deg]";
-  return (
-    <div
-      className={cn(
-        "pointer-events-none relative mx-auto mb-1 mt-2.5 w-[88%] bg-white p-[3px] shadow-[0_1px_3px_rgba(60,50,40,0.18)] transition-transform duration-300 group-hover:rotate-0",
-        tilt,
-      )}
-    >
-      <SmartImage
-        src={src}
-        category={category}
-        className="aspect-[4/3] w-full"
-      />
-      <span
-        aria-hidden
-        className={cn(
-          "washi-tape absolute -top-2 left-1/2 h-3.5 w-12 -translate-x-1/2",
-          ui.bg,
-          tapeTilt,
-        )}
-      />
-    </div>
-  );
-}
-
-/** Public-domain lines for the foot of the memo page — one per week. */
+/** Public-domain lines for the foot of the memo column — one per week. */
 const WORDS_OF_THE_WEEK = [
   ["Well begun is half done.", "Aristotle"],
   ["Little by little, one travels far.", "J.R.R. Tolkien"],
@@ -152,12 +145,12 @@ const WORDS_OF_THE_WEEK = [
   ["Adopt the pace of nature: her secret is patience.", "Ralph Waldo Emerson"],
   ["Every day is a journey, and the journey itself is home.", "Matsuo Bashō"],
   ["Plans are nothing; planning is everything.", "Dwight D. Eisenhower"],
-  ["The way to get started is to quit talking and begin doing.", "Walt Disney"],
   ["Live in each season as it passes.", "Henry David Thoreau"],
+  ["Not all those who wander are lost.", "J.R.R. Tolkien"],
 ] as const;
 
-/** ISO week number, for the corner of the memo page. */
-function isoWeek(date: Date): number {
+/** ISO week number, for the top of the memo column. */
+export function isoWeek(date: Date): number {
   const d = new Date(
     Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()),
   );
@@ -168,9 +161,9 @@ function isoWeek(date: Date): number {
 }
 
 /**
- * The eighth column: the page's own margin. Week number, the month with this
- * week marked in it, whatever the week says about itself (the plant score),
- * and a line to end on.
+ * The eighth column, the week's margin: its number, the month with this week
+ * picked out, whatever the week says about itself (the plant score), and a
+ * line to end on.
  */
 export function MemoColumn({
   weekStart,
@@ -179,7 +172,7 @@ export function MemoColumn({
   children,
 }: {
   weekStart: string;
-  /** The seven days on this spread. */
+  /** The seven days of this week. */
   weekDateKeys: string[];
   todayKey: string;
   children?: React.ReactNode;
@@ -192,63 +185,46 @@ export function MemoColumn({
   const [words, by] =
     WORDS_OF_THE_WEEK[(week + middle.getFullYear()) % WORDS_OF_THE_WEEK.length];
 
-  const month = (() => {
-    const first = new Date(middle.getFullYear(), middle.getMonth(), 1);
-    const weekStartDay = start.getDay();
-    const lead = (first.getDay() - weekStartDay + 7) % 7;
-    const daysInMonth = new Date(
-      middle.getFullYear(),
-      middle.getMonth() + 1,
-      0,
-    ).getDate();
-    const cells: (string | null)[] = Array.from({ length: lead }, () => null);
-    for (let d = 1; d <= daysInMonth; d++) {
-      cells.push(
-        formatDateString(new Date(middle.getFullYear(), middle.getMonth(), d)),
-      );
-    }
-    const headers = Array.from({ length: 7 }, (_, i) => {
-      const weekday = (weekStartDay + i) % 7;
-      return {
-        weekday,
-        label: ["S", "M", "T", "W", "T", "F", "S"][weekday],
-      };
-    });
-    return {
-      name: middle.toLocaleDateString("en-US", { month: "long" }),
-      cells,
-      headers,
-    };
-  })();
-
+  const year = middle.getFullYear();
+  const monthIndex = middle.getMonth();
+  const weekStartDay = start.getDay();
+  const lead = (new Date(year, monthIndex, 1).getDay() - weekStartDay + 7) % 7;
+  const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
+  const cells: (string | null)[] = Array.from({ length: lead }, () => null);
+  for (let d = 1; d <= daysInMonth; d++) {
+    cells.push(formatDateString(new Date(year, monthIndex, d)));
+  }
+  const headers = Array.from({ length: 7 }, (_, i) => {
+    const weekday = (weekStartDay + i) % 7;
+    return { weekday, label: ["S", "M", "T", "W", "T", "F", "S"][weekday] };
+  });
   const inWeek = new Set(weekDateKeys);
 
   return (
-    <div className="flex h-full min-h-[224px] flex-col px-2 pb-2">
-      <div className="flex h-[42px] items-end justify-between border-b border-[var(--paper-rule)] pb-1.5">
+    <div className="flex h-full min-h-[200px] flex-col px-3 pb-3">
+      <div className="flex h-11 items-center justify-between pt-1">
         <span className="text-[9px] font-semibold uppercase tracking-[0.2em] text-[var(--ink-soft)]">
           Memo
         </span>
-        <span className="text-[11px] font-medium tabular-nums text-[var(--ink-soft)]">
-          W{week}
+        <span className="text-[10px] tabular-nums text-[var(--ink-soft)]">
+          Week {week}
         </span>
       </div>
 
-      {/* The month, with this week's row picked out like a highlighter. */}
-      <div className="mt-2">
-        <p className="mb-1 text-[10px] font-semibold text-[var(--ink)]">
-          {month.name}
+      <div className="mt-1">
+        <p className="mb-1 text-[10px] font-medium text-[var(--ink)]">
+          {middle.toLocaleDateString("en-US", { month: "long" })}
         </p>
-        <div className="grid grid-cols-7 text-center text-[8.5px] leading-[13px] tabular-nums">
-          {month.headers.map(({ weekday, label }, i) => (
+        <div className="grid grid-cols-7 text-center text-[9px] leading-[15px] tabular-nums">
+          {headers.map(({ weekday, label }, i) => (
             <span
               key={i}
-              className={cn("font-semibold", weekdayInk(weekday), "opacity-70")}
+              className={cn("font-medium opacity-60", weekdayInk(weekday))}
             >
               {label}
             </span>
           ))}
-          {month.cells.map((key, i) => {
+          {cells.map((key, i) => {
             if (!key) return <span key={`blank-${i}`} />;
             const date = parseDateString(key);
             const thisWeek = inWeek.has(key);
@@ -256,10 +232,11 @@ export function MemoColumn({
               <span
                 key={key}
                 className={cn(
-                  weekdayInk(date.getDay()),
-                  thisWeek && "bg-[var(--highlighter)]",
-                  key === todayKey &&
-                    "rounded-full font-bold text-[var(--primary)] ring-1 ring-[var(--primary)]",
+                  thisWeek
+                    ? weekdayInk(date.getDay())
+                    : "text-[var(--ink-soft)]/70",
+                  thisWeek && "bg-[var(--highlight)] font-medium",
+                  key === todayKey && "font-bold text-[var(--primary)]",
                 )}
               >
                 {date.getDate()}
@@ -269,13 +246,13 @@ export function MemoColumn({
         </div>
       </div>
 
-      {children && <div className="mt-3 space-y-2">{children}</div>}
+      {children && <div className="mt-4 space-y-2">{children}</div>}
 
-      <figure className="mt-auto pt-4">
-        <blockquote className="font-display text-[11px] italic leading-snug text-[var(--ink)]/80">
-          &ldquo;{words}&rdquo;
+      <figure className="mt-auto pt-5">
+        <blockquote className="font-display text-[11px] italic leading-snug text-[var(--ink-soft)]">
+          {words}
         </blockquote>
-        <figcaption className="mt-0.5 text-[9px] uppercase tracking-[0.12em] text-[var(--ink-soft)]">
+        <figcaption className="mt-1 text-[8.5px] uppercase tracking-[0.14em] text-[var(--ink-soft)]/80">
           {by}
         </figcaption>
       </figure>
