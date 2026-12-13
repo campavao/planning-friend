@@ -43,6 +43,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Globe,
   Coffee,
   Download,
   Heart,
@@ -81,6 +82,13 @@ import {
   type SuggestionPickView,
 } from "./components/SuggestionStrip";
 import { WeekSection } from "./components/WeekSection";
+import {
+  DiscoverList,
+  findLink,
+  LinkRow,
+  WebResults,
+  type WebSuggestion,
+} from "./components/WebSuggestions";
 import { getItemDateKey } from "@/lib/plan-dates";
 import { contentMeta } from "@/lib/plan-item-details";
 import {
@@ -179,12 +187,13 @@ function addWeeksTo(weekStart: string, count: number): string {
   return formatDateString(date);
 }
 
-type PickTab = "ideas" | "recent" | "all";
+type PickTab = "ideas" | "discover" | "recent" | "all";
 
 const PICK_TABS: { id: PickTab; label: string }[] = [
   { id: "ideas", label: "Ideas" },
+  { id: "discover", label: "Discover" },
   { id: "recent", label: "Recent" },
-  { id: "all", label: "All saved" },
+  { id: "all", label: "Saved" },
 ];
 
 /** How many recently saved items the Recent tab lists. */
@@ -221,6 +230,24 @@ function SheetThumb({ content }: { content: Content }) {
       <ui.icon className={`size-5 ${ui.text}`} />
     </span>
   );
+}
+
+/** The server's reason a save failed, when it gave one. */
+async function saveFailureMessage(res: Response): Promise<string> {
+  if (res.status === 401) return "You’ve been signed out — sign in and try again.";
+  // A 4xx says what was wrong with the request; a 5xx is our problem, and its
+  // message ("Failed to update item") means nothing to the person saving.
+  const body =
+    res.status < 500
+      ? ((await res.json().catch(() => null)) as { error?: string } | null)
+      : null;
+  return body?.error || "Couldn’t save — try again.";
+}
+
+function describeSaveError(error: unknown): string {
+  return error instanceof Error && error.message && !/fetch/i.test(error.message)
+    ? error.message
+    : "Couldn’t save — check your connection and try again.";
 }
 
 function withoutKey<T>(record: Record<string, T>, key: string) {
@@ -315,6 +342,14 @@ function PlannerContent() {
     new Set(),
   );
   const [refreshingKey, setRefreshingKey] = useState<string | null>(null);
+  // Cards made in the sheet from a pasted link or a web suggestion: row key →
+  // the content id it became, so the row can show its check like any other.
+  const [webCreated, setWebCreated] = useState<Record<string, string>>({});
+  const [webPendingKey, setWebPendingKey] = useState<string | null>(null);
+  const [webErrors, setWebErrors] = useState<Record<string, string>>({});
+  // Why the edit sheet's Save didn't go through. It used to fail silently,
+  // which looked exactly like a button that does nothing.
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [undoState, setUndoState] = useState<UndoState | null>(null);
 
   // Dynamic day name arrays based on user's week start preference
@@ -700,6 +735,9 @@ function PlannerContent() {
   const resetSheet = () => {
     setEntryQuery("");
     resetAdded();
+    setWebCreated({});
+    setWebErrors({});
+    setSaveError(null);
     setSheetMode("pick");
     setReplacing(false);
     setWhenOpen(false);
@@ -794,11 +832,14 @@ function PlannerContent() {
             plannedDate,
           }),
         });
-        if (res.ok) revalidateDate(dateKey);
+        if (!res.ok) throw new Error(await saveFailureMessage(res));
+        revalidateDate(dateKey);
+        closeAddModal();
       } catch (error) {
         console.error("Failed to update item:", error);
+        setReplacing(false);
+        setSaveError(describeSaveError(error));
       }
-      closeAddModal();
       return;
     }
 
@@ -847,6 +888,7 @@ function PlannerContent() {
     if (!noteTitle) return;
 
     setAddingQuickNote(true);
+    setSaveError(null);
     try {
       const plannedDate = getPlannedDateTime(dateKey, plannedTime);
       if (!plannedDate) return;
@@ -861,10 +903,9 @@ function PlannerContent() {
           }),
         });
 
-        if (res.ok) {
-          revalidateDate(dateKey);
-          closeAddModal();
-        }
+        if (!res.ok) throw new Error(await saveFailureMessage(res));
+        revalidateDate(dateKey);
+        closeAddModal();
         return;
       }
       const res = await fetch("/api/planner", {
@@ -884,6 +925,7 @@ function PlannerContent() {
       }
     } catch (error) {
       console.error("Failed to add quick note:", error);
+      if (editingItem) setSaveError(describeSaveError(error));
     } finally {
       setAddingQuickNote(false);
     }
@@ -892,6 +934,7 @@ function PlannerContent() {
   const saveEditingContent = async () => {
     if (!editingItem || !editingItem.content_id) return;
     if (!addingToDate) return;
+    setSaveError(null);
     try {
       const plannedDate = getPlannedDateTime(addingToDate, plannedTime);
       if (!plannedDate) return;
@@ -905,13 +948,102 @@ function PlannerContent() {
         }),
       });
 
-      if (res.ok) {
-        revalidateDate(addingToDate);
-        closeAddModal();
-      }
+      if (!res.ok) throw new Error(await saveFailureMessage(res));
+      revalidateDate(addingToDate);
+      closeAddModal();
     } catch (error) {
       console.error("Failed to update item:", error);
+      setSaveError(describeSaveError(error));
     }
+  };
+
+  /**
+   * Make a card from a pasted link or a web suggestion, then put it on the
+   * day. The wait is the analysis — reading the page or researching the
+   * name — so the row shows its spinner until the card exists.
+   */
+  const createFromWeb = async (
+    key: string,
+    body: { url: string } | { suggestion: WebSuggestion; plannedFor: string },
+  ) => {
+    if (!addingToDate) return;
+    const dateKey = addingToDate;
+    setWebPendingKey(key);
+    setWebErrors((prev) => withoutKey(prev, key));
+    try {
+      const payload =
+        "suggestion" in body
+          ? {
+              suggestion: {
+                title: body.suggestion.title,
+                detail: body.suggestion.detail || undefined,
+              },
+              plannedFor: body.plannedFor,
+            }
+          : body;
+      const res = await fetch("/api/content", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        contents?: Content[];
+        error?: string;
+      };
+      if (!res.ok || !json.contents?.length) {
+        throw new Error(json.error || "Couldn’t make a card from that");
+      }
+      // The new card has to be in the library before the day can show it.
+      await globalMutate(PLANNER_LIBRARY_KEY);
+      if (json.contents.length === 1) {
+        const contentId = json.contents[0].id;
+        setWebCreated((prev) => ({ ...prev, [key]: contentId }));
+        await addToDay(contentId, dateKey);
+      } else {
+        // A link to a list ("5 best tacos") makes several cards; which go on
+        // the day is the user's call, so show them at the top of Recent.
+        setEntryQuery("");
+        setSheetMode("pick");
+        setPickTab("recent");
+      }
+    } catch (error) {
+      setWebErrors((prev) => ({
+        ...prev,
+        [key]:
+          error instanceof Error && error.message
+            ? error.message
+            : "Couldn’t make a card from that",
+      }));
+    } finally {
+      setWebPendingKey(null);
+    }
+  };
+
+  const isWebAdded = (key: string) =>
+    !!webCreated[key] && webCreated[key] in addedItems;
+
+  const toggleWebRow = (
+    key: string,
+    body: { url: string } | { suggestion: WebSuggestion; plannedFor: string },
+  ) => {
+    if (!addingToDate || webPendingKey) return;
+    const contentId = webCreated[key];
+    if (contentId && contentId in addedItems) {
+      removeAddedItem(contentId, addingToDate);
+    } else if (contentId) {
+      // Made earlier this visit and taken back off: the card exists already.
+      addToDay(contentId, addingToDate);
+    } else {
+      createFromWeb(key, body);
+    }
+  };
+
+  const webRows = {
+    isAdded: isWebAdded,
+    pendingKey: webPendingKey,
+    errors: webErrors,
+    onToggle: (key: string, suggestion: WebSuggestion) =>
+      toggleWebRow(key, { suggestion, plannedFor: addingToDate ?? "" }),
   };
 
   // ============================================
@@ -1515,6 +1647,9 @@ function PlannerContent() {
 
   // The add/edit sheet's derived state.
   const sheetQuery = entryQuery.trim();
+  // A pasted link becomes a card rather than a search.
+  const sheetLink = findLink(sheetQuery);
+  const sheetLinkKey = sheetLink ? `link:${sheetLink}` : null;
   // Editing shows the item and when it happens; Replace… swaps to the picker.
   const sheetEditing = !!editingItem && !replacing;
   const sheetEditingNote = !!editingItem && !editingItem.content_id;
@@ -1896,8 +2031,8 @@ function PlannerContent() {
                       type="search"
                       value={entryQuery}
                       onChange={(e) => setEntryQuery(e.target.value)}
-                      placeholder="Search your collection"
-                      aria-label="Search your collection"
+                      placeholder="Search, or paste a link"
+                      aria-label="Search your collection or the web, or paste a link"
                       enterKeyHint="search"
                       className="h-11 pl-10 pr-10 text-base [&::-webkit-search-cancel-button]:hidden"
                     />
@@ -1952,6 +2087,9 @@ function PlannerContent() {
                             {tab.id === "ideas" && (
                               <Sparkles className="size-3.5 text-[var(--accent)]" />
                             )}
+                            {tab.id === "discover" && (
+                              <Globe className="size-3.5 text-[var(--primary)]" />
+                            )}
                             {tab.label}
                           </button>
                         );
@@ -1964,40 +2102,47 @@ function PlannerContent() {
           }
           footer={
             sheetEditing ? (
-              <div className="flex gap-2">
-                <Button
-                  variant="ghost"
-                  onClick={deleteEditingItem}
-                  className="text-destructive hover:bg-red-50 hover:text-destructive"
-                >
-                  <Trash2 className="size-4" />
-                  Delete
-                </Button>
-                {!sheetEditingNote && (
+              <>
+                {saveError && (
+                  <p role="alert" className="mb-2 text-center text-sm text-destructive">
+                    {saveError}
+                  </p>
+                )}
+                <div className="flex gap-2">
                   <Button
                     variant="ghost"
-                    onClick={() => {
-                      setReplacing(true);
-                      setPickTab(null);
-                      setEntryQuery("");
-                    }}
-                    className="surface-raised rounded-full"
+                    onClick={deleteEditingItem}
+                    className="text-destructive hover:bg-red-50 hover:text-destructive"
                   >
-                    Replace…
+                    <Trash2 className="size-4" />
+                    Delete
                   </Button>
-                )}
-                <Button
-                  className="flex-1"
-                  disabled={addingQuickNote || (sheetEditingNote && !sheetQuery)}
-                  onClick={
-                    sheetEditingNote
-                      ? () => addQuickNote(addingToDate)
-                      : saveEditingContent
-                  }
-                >
-                  Save
-                </Button>
-              </div>
+                  {!sheetEditingNote && (
+                    <Button
+                      variant="ghost"
+                      onClick={() => {
+                        setReplacing(true);
+                        setPickTab(null);
+                        setEntryQuery("");
+                      }}
+                      className="surface-raised rounded-full"
+                    >
+                      Replace…
+                    </Button>
+                  )}
+                  <Button
+                    className="flex-1"
+                    disabled={addingQuickNote || (sheetEditingNote && !sheetQuery)}
+                    onClick={
+                      sheetEditingNote
+                        ? () => addQuickNote(addingToDate)
+                        : saveEditingContent
+                    }
+                  >
+                    Save
+                  </Button>
+                </div>
+              </>
             ) : sheetMode === "note" ? undefined : replacing ? (
               <Button
                 variant="ghost"
@@ -2027,38 +2172,80 @@ function PlannerContent() {
           }
         >
           {sheetEditing ? null : sheetMode === "note" ? (
-            sheetNoteChips.length > 0 ? (
-              <SheetSection label="Used before">
-                <div className="flex flex-wrap gap-2 px-4 pb-4">
-                  {sheetNoteChips.map((note) => (
-                    <button
-                      key={note}
-                      type="button"
-                      onClick={() => addQuickNote(addingToDate, note)}
-                      disabled={addingQuickNote}
-                      className="surface-raised inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-medium active:translate-y-px disabled:opacity-60"
-                    >
-                      <Plus className="size-3.5 text-[var(--primary)]" />
-                      {note}
-                    </button>
-                  ))}
-                </div>
-              </SheetSection>
-            ) : null
+            <>
+              {sheetLink && sheetLinkKey ? (
+                <LinkRow
+                  url={sheetLink}
+                  added={isWebAdded(sheetLinkKey)}
+                  pending={webPendingKey === sheetLinkKey}
+                  error={webErrors[sheetLinkKey] ?? null}
+                  dayLabel={shortDayLabel(addingToDate)}
+                  onSave={() => toggleWebRow(sheetLinkKey, { url: sheetLink })}
+                />
+              ) : (
+                <WebResults
+                  query={sheetQuery}
+                  dateKey={addingToDate}
+                  enabled
+                  rows={webRows}
+                />
+              )}
+              {sheetNoteChips.length > 0 ? (
+                <SheetSection label="Used before">
+                  <div className="flex flex-wrap gap-2 px-4 pb-4">
+                    {sheetNoteChips.map((note) => (
+                      <button
+                        key={note}
+                        type="button"
+                        onClick={() => addQuickNote(addingToDate, note)}
+                        disabled={addingQuickNote}
+                        className="surface-raised inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-medium active:translate-y-px disabled:opacity-60"
+                      >
+                        <Plus className="size-3.5 text-[var(--primary)]" />
+                        {note}
+                      </button>
+                    ))}
+                  </div>
+                </SheetSection>
+              ) : null}
+            </>
           ) : sheetQuery ? (
             <>
-              <SheetSection
-                label="Results"
-                action={
-                  <span className="text-xs text-muted-foreground">
-                    {sheetRows.length}
-                  </span>
-                }
-              >
-                <ul className="divide-y divide-[var(--border)]">
-                  {sheetRows.map(renderPickRow)}
-                </ul>
-              </SheetSection>
+              {sheetLink && sheetLinkKey && (
+                <LinkRow
+                  url={sheetLink}
+                  added={isWebAdded(sheetLinkKey)}
+                  pending={webPendingKey === sheetLinkKey}
+                  error={webErrors[sheetLinkKey] ?? null}
+                  dayLabel={shortDayLabel(addingToDate)}
+                  onSave={() => toggleWebRow(sheetLinkKey, { url: sheetLink })}
+                />
+              )}
+              {!sheetLink && sheetRows.length > 0 && (
+                <SheetSection
+                  label="Results"
+                  action={
+                    <span className="text-xs text-muted-foreground">
+                      {sheetRows.length}
+                    </span>
+                  }
+                >
+                  <ul className="divide-y divide-[var(--border)]">
+                    {sheetRows.map(renderPickRow)}
+                  </ul>
+                </SheetSection>
+              )}
+              {/* Nothing saved is the common case for a new plan, so the
+                  web gets a look too — a place or an event, made into a
+                  real card when picked. */}
+              {!sheetLink && (
+                <WebResults
+                  query={sheetQuery}
+                  dateKey={addingToDate}
+                  enabled
+                  rows={webRows}
+                />
+              )}
               {/* Not in the collection: it can still go on the day, as a
                   note — in the note sheet, with what was typed. */}
               {!replacing && (
@@ -2075,15 +2262,23 @@ function PlannerContent() {
                       Add &ldquo;{sheetQuery}&rdquo; as a note
                     </span>
                     <span className="text-xs text-muted-foreground">
-                      {sheetRows.length === 0
-                        ? "Nothing saved matches"
-                        : "No saved item needed"}
+                      {sheetLink
+                        ? "Just the link, no card"
+                        : sheetRows.length === 0
+                          ? "Nothing saved matches"
+                          : "No saved item needed"}
                     </span>
                   </span>
                   <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
                 </button>
               )}
             </>
+          ) : sheetTab === "discover" ? (
+            <DiscoverList
+              dateKey={addingToDate}
+              dayLabel={shortDayLabel(addingToDate)}
+              rows={webRows}
+            />
           ) : sheetTab === "ideas" ? (
             <SheetSection
               label={`Ideas for ${sheetWeekday}`}

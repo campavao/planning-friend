@@ -85,7 +85,13 @@ function extractMetaTags(html: string): {
     html.match(/<meta[^>]*property="og:image"[^>]*content="([^"]*)"/) ||
     html.match(/<meta[^>]*content="([^"]*)"[^>]*property="og:image"/);
   if (ogImage) {
-    result.image = ogImage[1];
+    // Attribute values are HTML-escaped: left as-is, a URL's "&amp;" reaches
+    // the image host literally and the request fails.
+    const image = decodeHTMLEntities(ogImage[1]);
+    // A Google Maps share link's og:image is a static map centred on wherever
+    // the server's IP geolocates — not the place, and it 400s besides. With no
+    // image here, the analysis goes and finds a real photo instead.
+    if (!isGoogleStaticMap(image)) result.image = image;
   }
 
   // Get og:site_name
@@ -97,6 +103,12 @@ function extractMetaTags(html: string): {
   }
 
   return result;
+}
+
+export function isGoogleStaticMap(url: string): boolean {
+  return /^https?:\/\/maps\.(google|googleapis)\.com\/maps\/api\/staticmap/i.test(
+    url
+  );
 }
 
 // Extract JSON-LD structured data (Schema.org)

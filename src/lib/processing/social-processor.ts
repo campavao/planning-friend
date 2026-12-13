@@ -4,7 +4,9 @@ import {
   analyzeWithDescription,
   analyzeWithImages,
   analyzeWithThumbnail,
+  analyzeWebSuggestion,
   type MultiItemAnalysisResult,
+  type PlanSearchContext,
 } from "@/lib/gemini";
 import {
   addTagsToContent,
@@ -194,6 +196,63 @@ export async function processSocialContent(
     persistentThumbnailUrl,
     videoInfo.thumbnailUrl,
     options
+  );
+}
+
+/**
+ * Turn something picked from the planner's web suggestions into a saved card.
+ *
+ * There is no post to read, only a name, so the analysis researches it on
+ * Google; everything after that — link checks, the photo, tags — is the same
+ * as for a shared link. The row's source becomes the place's own website once
+ * we know it, rather than the search that found it.
+ */
+export async function processWebSuggestion(
+  contentId: string,
+  userId: string,
+  searchUrl: string,
+  suggestion: { title: string; detail?: string },
+  context: PlanSearchContext
+): Promise<ProcessResult> {
+  let analysisResult: MultiItemAnalysisResult;
+  try {
+    analysisResult = await analyzeWebSuggestion(suggestion, context);
+  } catch (error) {
+    return failProcessing(
+      contentId,
+      "Failed to look it up",
+      error instanceof Error ? error.message : "Search analysis failed"
+    );
+  }
+
+  if (!analysisResult.items?.length) {
+    return failProcessing(
+      contentId,
+      "Analysis returned no results",
+      "Could not find details for this suggestion"
+    );
+  }
+
+  await verifyLinks(analysisResult, contentId);
+
+  const website = (analysisResult.items[0].data as Record<string, unknown>)
+    ?.website;
+  const sourceUrl =
+    typeof website === "string" && /^https?:\/\//.test(website)
+      ? website
+      : searchUrl;
+  if (sourceUrl !== searchUrl) {
+    await updateContent(contentId, { tiktok_url: sourceUrl });
+  }
+
+  return applySocialAnalysisResult(
+    analysisResult,
+    contentId,
+    userId,
+    sourceUrl,
+    undefined,
+    undefined,
+    { silent: true }
   );
 }
 

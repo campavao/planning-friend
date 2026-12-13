@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { formatTimeLabel, TIME_PRESETS } from "@/lib/plan-time";
 import { cn } from "@/lib/utils";
 
@@ -23,70 +23,89 @@ export function TimeChips({
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const isPreset = TIME_PRESETS.some((preset) => preset.value === value);
+  // Desktop Firefox and Safari have no popup for a time input, so tapping
+  // Other focused an invisible field and appeared to do nothing. Once Other
+  // is tapped, a visible field opens under the chips as well.
+  const [customOpen, setCustomOpen] = useState(false);
 
   return (
-    <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="Time">
-      {TIME_PRESETS.map((preset) => {
-        const selected = preset.value === value;
-        return (
-          <button
-            key={preset.value}
-            type="button"
-            onClick={() => onChange(preset.value)}
-            aria-pressed={selected}
-            className={cn(
-              SEGMENT,
-              selected ? "bg-foreground text-background" : "surface-raised"
-            )}
-          >
-            <span className="text-[13px] font-semibold leading-tight">
-              {preset.label}
-            </span>
-            <span
+    <div className="space-y-2">
+      <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="Time">
+        {TIME_PRESETS.map((preset) => {
+          const selected = preset.value === value;
+          return (
+            <button
+              key={preset.value}
+              type="button"
+              onClick={() => onChange(preset.value)}
+              aria-pressed={selected}
               className={cn(
-                "text-[11px] leading-tight",
-                selected ? "opacity-70" : "text-muted-foreground"
+                SEGMENT,
+                selected ? "bg-foreground text-background" : "surface-raised",
               )}
             >
-              {formatTimeLabel(preset.value).replace(":00", "")}
-            </span>
-          </button>
-        );
-      })}
-      {/* The native time input itself covers the segment, so a tap opens the
+              <span className="text-[13px] font-semibold leading-tight">
+                {preset.label}
+              </span>
+              <span
+                className={cn(
+                  "text-[11px] leading-tight",
+                  selected ? "opacity-70" : "text-muted-foreground",
+                )}
+              >
+                {formatTimeLabel(preset.value).replace(":00", "")}
+              </span>
+            </button>
+          );
+        })}
+        {/* The native time input itself covers the segment, so a tap opens the
           phone's own wheel; showPicker does the same for a mouse. */}
-      <label
-        className={cn(
-          SEGMENT,
-          "cursor-pointer",
-          !isPreset ? "bg-foreground text-background" : "surface-raised"
-        )}
-      >
-        <span className="text-[13px] font-semibold leading-tight">Other</span>
-        <span
+        <label
           className={cn(
-            "text-[11px] leading-tight",
-            !isPreset ? "opacity-70" : "text-muted-foreground"
+            SEGMENT,
+            "cursor-pointer",
+            !isPreset ? "bg-foreground text-background" : "surface-raised",
           )}
         >
-          {isPreset ? "Pick time" : formatTimeLabel(value)}
-        </span>
-        <input
-          ref={inputRef}
-          type="time"
-          value={value}
-          onChange={(e) => e.target.value && onChange(e.target.value)}
-          onClick={() => {
-            try {
-              inputRef.current?.showPicker?.();
-            } catch {
-              // Not every browser lets a click open it; focus is enough.
-            }
-          }}
-          aria-label="Pick a time"
-          className="absolute inset-0 cursor-pointer opacity-0"
-        />
-      </label>
+          <span className="text-[13px] font-semibold leading-tight">Other</span>
+          <span
+            className={cn(
+              "text-[11px] leading-tight",
+              !isPreset ? "opacity-70" : "text-muted-foreground",
+            )}
+          >
+            {isPreset ? "Pick time" : formatTimeLabel(value)}
+          </span>
+          <input
+            ref={inputRef}
+            type="time"
+            value={value}
+            onChange={(e) => e.target.value && onChange(e.target.value)}
+            onClick={() => {
+              setCustomOpen(true);
+              try {
+                inputRef.current?.showPicker?.();
+              } catch {
+                // Not every browser lets a click open it; the field below is
+                // the way in there.
+              }
+            }}
+            aria-label="Pick a time"
+            className="absolute inset-0 cursor-pointer opacity-0"
+          />
+        </label>
+      </div>
+      {customOpen && (
+        <label className="surface-inset flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-sm">
+          <span className="text-muted-foreground">Time</span>
+          <input
+            type="time"
+            value={value}
+            onChange={(e) => e.target.value && onChange(e.target.value)}
+            className="bg-transparent text-right font-semibold tabular-nums focus:outline-none"
+          />
+        </label>
+      )}
     </div>
   );
 }

@@ -444,3 +444,23 @@ export function diffContentData(
 
   return patch;
 }
+
+/**
+ * POST /api/content: save something new to the collection from the app —
+ * either a link to read, or a web suggestion to look up.
+ */
+export const createContentBodySchema = z.union([
+  z.object({
+    url: z.string().trim().url().max(2000),
+  }),
+  z.object({
+    suggestion: z.object({
+      title: z.string().trim().min(1).max(200),
+      detail: z.string().trim().max(300).optional(),
+    }),
+    plannedFor: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .optional(),
+  }),
+]);
