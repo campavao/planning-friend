@@ -1,7 +1,8 @@
 import { parseWebSuggestions } from "@/lib/gemini";
 import { isGoogleStaticMap } from "@/lib/website";
 import { createContentBodySchema } from "@/lib/schemas/content";
-import { findLink } from "@/app/dashboard/planner/components/WebSuggestions";
+import { findLink } from "@/hooks/useWebSuggestions";
+import { discoverWindowStart } from "@/lib/web-suggestion-cache";
 
 describe("parseWebSuggestions", () => {
   it("reads suggestions out of surrounding prose", () => {
@@ -113,5 +114,60 @@ describe("createContentBodySchema", () => {
         plannedFor: "Dec 18",
       }).success
     ).toBe(false);
+  });
+});
+
+describe("parseWebSuggestions — when and where", () => {
+  it("keeps the at-a-glance time and place", () => {
+    const [s] = parseWebSuggestions(
+      JSON.stringify({
+        suggestions: [
+          {
+            title: "ZooLights",
+            when: " Thru Jan 4 ",
+            where: "Lincoln Park Zoo",
+            detail: "Holiday lights",
+            category: "event",
+          },
+        ],
+      }),
+      3
+    );
+    expect(s.when).toBe("Thru Jan 4");
+    expect(s.where).toBe("Lincoln Park Zoo");
+  });
+
+  it("leaves them out when blank or not text", () => {
+    const [s] = parseWebSuggestions(
+      JSON.stringify({ suggestions: [{ title: "X", when: "", where: 5 }] }),
+      3
+    );
+    expect(s).not.toHaveProperty("when");
+    expect(s).not.toHaveProperty("where");
+  });
+});
+
+describe("discoverWindowStart", () => {
+  const today = "2026-12-13"; // a Sunday
+
+  it("this week is the seven days from today", () => {
+    expect(discoverWindowStart("2026-12-13", today)).toBe(today);
+    expect(discoverWindowStart("2026-12-19", today)).toBe(today);
+    expect(discoverWindowStart("2026-12-10", today)).toBe(today); // past
+  });
+
+  it("next week is the seven after that, with no overlap", () => {
+    expect(discoverWindowStart("2026-12-20", today)).toBe("2026-12-20");
+    expect(discoverWindowStart("2026-12-26", today)).toBe("2026-12-20");
+    expect(discoverWindowStart("2026-12-27", today)).toBe("2026-12-27");
+  });
+
+  it("crosses months and years", () => {
+    expect(discoverWindowStart("2027-01-05", "2026-12-30")).toBe("2026-12-30");
+    expect(discoverWindowStart("2027-01-06", "2026-12-30")).toBe("2027-01-06");
+  });
+
+  it("falls back to today for a malformed date", () => {
+    expect(discoverWindowStart("soon", today)).toBe(today);
   });
 });

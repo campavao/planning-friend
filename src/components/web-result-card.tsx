@@ -4,7 +4,7 @@ import { SmartImage } from "@/components/ui/smart-image";
 import { useLinkPreview } from "@/hooks/useWebSuggestions";
 import { categoryUI } from "@/lib/categories";
 import { cn } from "@/lib/utils";
-import { Check, Loader2, Plus } from "lucide-react";
+import { CalendarClock, Check, Loader2, MapPin, Plus } from "lucide-react";
 
 /**
  * A card for something not saved yet — a web suggestion, a pasted link, a
@@ -19,6 +19,8 @@ export function ResultCard({
   imageLoading = false,
   category,
   title,
+  when,
+  where,
   detail,
   description,
   added,
@@ -33,6 +35,9 @@ export function ResultCard({
   imageLoading?: boolean;
   category?: string | null;
   title: string;
+  /** When it's on — shown as a chip, the first thing read after the name. */
+  when?: string | null;
+  where?: string | null;
   detail?: string | null;
   description?: string | null;
   added: boolean;
@@ -73,6 +78,22 @@ export function ResultCard({
         )}
         <span className="min-w-0 flex-1">
           <span className="line-clamp-1 text-[15px] font-medium">{title}</span>
+          {(when || where) && (
+            <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs">
+              {when && (
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--primary)]/10 px-2 py-0.5 font-semibold text-[var(--primary)]">
+                  <CalendarClock className="size-3" />
+                  {when}
+                </span>
+              )}
+              {where && (
+                <span className="inline-flex min-w-0 items-center gap-0.5 text-muted-foreground">
+                  <MapPin className="size-3 shrink-0" />
+                  <span className="truncate">{where}</span>
+                </span>
+              )}
+            </span>
+          )}
           {detail && (
             <span className="line-clamp-1 text-xs text-muted-foreground">
               {detail}
@@ -80,7 +101,9 @@ export function ResultCard({
           )}
           <span
             className={cn(
-              "mt-0.5 line-clamp-2 text-xs leading-snug",
+              "mt-0.5 text-xs leading-snug",
+              // With a when/where row the card is already three lines.
+              when || where ? "line-clamp-1" : "line-clamp-2",
               error ? "text-destructive" : "text-muted-foreground/80",
             )}
           >
@@ -118,6 +141,8 @@ export function SuggestionCard({
     title: string;
     detail: string;
     category: string;
+    when?: string;
+    where?: string;
     description?: string;
     url?: string;
     image?: string;
@@ -138,6 +163,8 @@ export function SuggestionCard({
       imageLoading={loading && !suggestion.image}
       category={suggestion.category}
       title={suggestion.title}
+      when={suggestion.when}
+      where={suggestion.where}
       detail={suggestion.detail || categoryUI(suggestion.category).label}
       description={suggestion.description ?? preview?.description}
       pendingText="Looking it up and making a card…"
