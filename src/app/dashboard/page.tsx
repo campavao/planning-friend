@@ -9,6 +9,7 @@ import { CardRailSkeleton } from "@/components/Skeletons";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useContent } from "@/hooks/useContent";
+import { prefetchDiscover } from "@/hooks/useWebSuggestions";
 import { usePlanner } from "@/hooks/usePlanner";
 import { useSlideIn } from "@/hooks/useSlideIn";
 import { getItemDateKey } from "@/lib/plan-dates";
@@ -132,6 +133,17 @@ function EmptySection({ children }: { children: ReactNode }) {
 
 export default function DashboardHome() {
   const [showNamePrompt, setShowNamePrompt] = useState(false);
+
+  // Discover's first page starts loading once the home screen has settled, so
+  // tapping its banner opens onto something rather than a spinner.
+  useEffect(() => {
+    if (typeof window.requestIdleCallback === "function") {
+      const id = window.requestIdleCallback(prefetchDiscover, { timeout: 3000 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const id = window.setTimeout(prefetchDiscover, 1500);
+    return () => window.clearTimeout(id);
+  }, []);
   const now = useNow();
   // Sections slide in the first time the dashboard is shown, then stay put on
   // every return trip from another tab.

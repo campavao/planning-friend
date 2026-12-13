@@ -69,6 +69,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -93,6 +94,7 @@ import {
   type WebSuggestion,
 } from "./components/WebSuggestions";
 import { createBrowserClient } from "@/lib/db/client";
+import { describeSuggestion } from "@/hooks/useWebSuggestions";
 import { getItemDateKey } from "@/lib/plan-dates";
 import { contentMeta } from "@/lib/plan-item-details";
 import {
@@ -1026,7 +1028,7 @@ function PlannerContent() {
           ? {
               suggestion: {
                 title: body.suggestion.title,
-                detail: body.suggestion.detail || undefined,
+                detail: describeSuggestion(body.suggestion) || undefined,
                 url: body.suggestion.url,
                 image: body.suggestion.image,
               },
@@ -1075,7 +1077,7 @@ function PlannerContent() {
 
   /** Pick a photo: it starts being read straight away, like a texted one. */
   const pickPhoto = (file: File | undefined) => {
-    if (!file || !addingToDate) return;
+    if (!file || !addingToDate || webPendingKey) return;
     if (photoDraft) URL.revokeObjectURL(photoDraft.previewUrl);
     const key = `photo:${Date.now()}`;
     setPhotoDraft({ key, file, previewUrl: URL.createObjectURL(file) });
@@ -1083,6 +1085,24 @@ function PlannerContent() {
     const note = sheetMode === "note" ? entryQuery.trim() : "";
     createFromWeb(key, { file, note: note || undefined });
   };
+
+  // A screenshot pasted anywhere in the add sheet is the same as picking it
+  // with the Photo button — on a laptop it's the quickest way in.
+  const onPasteImage = useEffectEvent((event: ClipboardEvent) => {
+    const file = Array.from(event.clipboardData?.files ?? []).find((f) =>
+      f.type.startsWith("image/"),
+    );
+    if (!file) return;
+    event.preventDefault();
+    pickPhoto(file);
+  });
+  const pasteEnabled = addingToDate !== null && !(editingItem && !replacing);
+  useEffect(() => {
+    if (!pasteEnabled) return;
+    const onPaste = (event: ClipboardEvent) => onPasteImage(event);
+    document.addEventListener("paste", onPaste);
+    return () => document.removeEventListener("paste", onPaste);
+  }, [pasteEnabled]);
 
   const isWebAdded = (key: string) =>
     !!webCreated[key] && webCreated[key] in addedItems;
@@ -2119,7 +2139,7 @@ function PlannerContent() {
                       type="search"
                       value={entryQuery}
                       onChange={(e) => setEntryQuery(e.target.value)}
-                      placeholder="Search, or paste a link"
+                      placeholder="Search, or paste a link or screenshot"
                       aria-label="Search your collection or the web, or paste a link"
                       enterKeyHint="search"
                       className="h-11 pl-10 pr-10 text-base [&::-webkit-search-cancel-button]:hidden"

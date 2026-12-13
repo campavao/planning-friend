@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDateString } from "@/lib/date-utils";
 import type { ContentCategory } from "@/lib/supabase";
 import { fetcher } from "@/lib/swr-config";
 import { useEffect, useState } from "react";
@@ -11,6 +12,10 @@ export interface WebSuggestion {
   title: string;
   detail: string;
   category: ContentCategory;
+  /** When it's on, at a glance: "Thru Dec 24", "Sat 7:30pm". */
+  when?: string;
+  /** Venue or neighborhood. */
+  where?: string;
   description?: string;
   url?: string;
   image?: string;
@@ -37,6 +42,37 @@ const MIN_QUERY = 3;
 export function findLink(text: string): string | null {
   const match = text.match(/https?:\/\/[^\s<>"']+/i);
   return match ? match[0] : null;
+}
+
+/**
+ * The browser's own date. The server keys Discover's shared cache on the
+ * week as the user sees it, and only the browser knows what day that is.
+ */
+function today(): string {
+  return formatDateString(new Date());
+}
+
+/** The URL for one page of Discover — shared by the feed and the prefetch. */
+export function discoverPageKey(dateKey: string, page: number): string {
+  return `/api/planner/web-suggestions?discover=1&date=${dateKey}&page=${page}&today=${today()}`;
+}
+
+/**
+ * Start the first page of Discover loading before it's opened. The response
+ * is browser-cacheable for ten minutes, so when the feed asks for the same
+ * URL it's already there — and if the server had to search, that wait
+ * happened while the user was still on the home screen.
+ */
+export function prefetchDiscover(): void {
+  const key = discoverPageKey(today(), 0);
+  fetch(key, { priority: "low" } as RequestInit).catch(() => {});
+}
+
+/** A suggestion's one-line context for research: what, when and where. */
+export function describeSuggestion(suggestion: WebSuggestion): string {
+  return [suggestion.detail, suggestion.when, suggestion.where]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 /** Stable key for a suggestion's row state (pending, added). */
@@ -72,7 +108,7 @@ export function useWebSuggestions(
     active
       ? `/api/planner/web-suggestions?q=${encodeURIComponent(
           debounced,
-        )}&date=${dateKey}`
+        )}&date=${dateKey}&today=${today()}`
       : null,
     fetcher,
     { revalidateOnFocus: false, dedupingInterval: 60_000 },
@@ -89,9 +125,7 @@ export function useWebSuggestions(
 export function useDiscover(dateKey: string | null, enabled: boolean) {
   const { data, error, isLoading, isValidating, mutate } =
     useSWR<WebSuggestionsResponse>(
-      enabled && dateKey
-        ? `/api/planner/web-suggestions?discover=1&date=${dateKey}`
-        : null,
+      enabled && dateKey ? discoverPageKey(dateKey, 0) : null,
       fetcher,
       { revalidateOnFocus: false, dedupingInterval: 10 * 60_000 },
     );
@@ -114,7 +148,7 @@ export function useDiscoverFeed(dateKey: string) {
     useSWRInfinite<WebSuggestionsResponse>(
       (index, previous) => {
         if (previous && previous.suggestions.length === 0) return null;
-        return `/api/planner/web-suggestions?discover=1&date=${dateKey}&page=${index}`;
+        return discoverPageKey(dateKey, index);
       },
       fetcher,
       { revalidateOnFocus: false, revalidateFirstPage: false },

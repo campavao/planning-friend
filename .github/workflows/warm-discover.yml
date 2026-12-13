@@ -1,0 +1,48 @@
+name: Warm Discover
+
+# Computes the Discover feed for every home region, this week and next, so the
+# first person to open it each day reads a cache instead of waiting ~10s on a
+# grounded Gemini search. See src/app/api/cron/warm-discover/route.ts.
+#
+# Lives here rather than in vercel.json for the same reason as note-reminders:
+# the Hobby plan's cron limits. Requires the CRON_SECRET repository secret.
+
+on:
+  schedule:
+    # 10:00 UTC — early morning across the US, before anyone plans their day.
+    - cron: "0 10 * * *"
+  workflow_dispatch:
+    inputs:
+      app_url:
+        description: "App URL to ping"
+        required: false
+        default: "https://www.planning-friend.com"
+
+jobs:
+  warm:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Warm the Discover cache
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          APP_URL: ${{ github.event.inputs.app_url || vars.APP_URL || 'https://www.planning-friend.com' }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "::error::Missing CRON_SECRET repository secret."
+            exit 1
+          fi
+          body=$(mktemp)
+          code=$(curl -sS -o "$body" -w "%{http_code}" --max-time 290 \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            "$APP_URL/api/cron/warm-discover")
+          {
+            echo "### Warm Discover — HTTP $code"
+            echo '```json'
+            cat "$body"
+            echo
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          case "$code" in
+            2*) exit 0 ;;
+            *) echo "::error::Warm endpoint returned $code"; exit 1 ;;
+          esac

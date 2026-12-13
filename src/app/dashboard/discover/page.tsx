@@ -6,6 +6,7 @@ import { Sheet } from "@/components/ui/sheet";
 import { SmartImage } from "@/components/ui/smart-image";
 import { WeekStrip } from "@/components/week-strip";
 import {
+  describeSuggestion,
   useDiscoverFeed,
   useLinkPreview,
   webSuggestionKey,
@@ -31,6 +32,7 @@ import {
   Bookmark,
   BookmarkCheck,
   CalendarCheck,
+  CalendarClock,
   CalendarPlus,
   ChevronDown,
   ExternalLink,
@@ -69,7 +71,7 @@ async function saveSuggestion(
     body: JSON.stringify({
       suggestion: {
         title: suggestion.title,
-        detail: suggestion.detail || undefined,
+        detail: describeSuggestion(suggestion) || undefined,
         url: suggestion.url,
         image: suggestion.image,
       },
@@ -166,8 +168,7 @@ function DiscoverFeed() {
     const existing = states[key]?.contentId;
     setState(key, { status: "planning", contentId: existing });
     try {
-      const contentId =
-        existing ?? (await saveSuggestion(suggestion, day)).id;
+      const contentId = existing ?? (await saveSuggestion(suggestion, day)).id;
       const plannedDate = plannedDateFor(day, time);
       if (!plannedDate) throw new Error("Pick a day");
       await planContent(contentId, plannedDate);
@@ -196,7 +197,9 @@ function DiscoverFeed() {
           <button
             type="button"
             onClick={() =>
-              window.history.length > 1 ? router.back() : router.push("/dashboard")
+              window.history.length > 1
+                ? router.back()
+                : router.push("/dashboard")
             }
             aria-label="Back"
             className="inline-flex size-10 items-center justify-center rounded-full bg-white/10 backdrop-blur-md"
@@ -313,7 +316,10 @@ function DiscoverFeed() {
           open
           onOpenChange={(open) => !open && setPlanning(null)}
           title={`Plan ${planning.title}`}
-          subtitle={planning.detail}
+          subtitle={
+            [planning.when, planning.where].filter(Boolean).join(" · ") ||
+            planning.detail
+          }
           top={
             <>
               <WeekStrip
@@ -368,10 +374,16 @@ function Slide({
     (state.status === "planning" && !!state.contentId);
 
   const share = async () => {
-    const text = [suggestion.title, suggestion.detail].filter(Boolean).join(" — ");
+    const text = [suggestion.title, suggestion.detail]
+      .filter(Boolean)
+      .join(" — ");
     try {
       if (navigator.share) {
-        await navigator.share({ title: suggestion.title, text, url: suggestion.url });
+        await navigator.share({
+          title: suggestion.title,
+          text,
+          url: suggestion.url,
+        });
       } else {
         await navigator.clipboard.writeText(
           suggestion.url ? `${text}\n${suggestion.url}` : text,
@@ -422,16 +434,37 @@ function Slide({
 
       <div className="absolute inset-x-0 bottom-0 mx-auto flex max-w-lg items-end gap-4 px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
         <div className="min-w-0 flex-1 space-y-2 pb-1">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide backdrop-blur-md">
-            <ui.icon className="size-3.5" />
-            {ui.label}
-          </span>
+          {/* When first, and loudest: it's what decides whether this is
+              something to do this week at all. */}
+          <div className="flex flex-wrap items-center gap-2">
+            {suggestion.when && (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-sm font-bold text-black shadow-lg">
+                <CalendarClock className="size-4 text-[var(--primary)]" />
+                {suggestion.when}
+              </span>
+            )}
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide backdrop-blur-md">
+              <ui.icon className="size-3.5" />
+              {ui.label}
+            </span>
+          </div>
           <h2 className="font-display text-[28px] font-semibold leading-[1.1] drop-shadow">
             {suggestion.title}
           </h2>
-          {suggestion.detail && (
-            <p className="text-sm font-medium text-white/90">
-              {suggestion.detail}
+          {(suggestion.where || suggestion.detail) && (
+            <p className="flex flex-wrap items-center gap-x-1.5 text-sm font-medium text-white/90">
+              {suggestion.where && (
+                <span className="inline-flex items-center gap-1">
+                  <MapPin className="size-3.5" />
+                  {suggestion.where}
+                </span>
+              )}
+              {suggestion.where && suggestion.detail && (
+                <span aria-hidden className="text-white/50">
+                  ·
+                </span>
+              )}
+              {suggestion.detail && <span>{suggestion.detail}</span>}
             </p>
           )}
           {description && (
@@ -439,9 +472,7 @@ function Slide({
               {description}
             </p>
           )}
-          {state.status !== "idle" && (
-            <StatusPill state={state} />
-          )}
+          {state.status !== "idle" && <StatusPill state={state} />}
           {first && state.status === "idle" && (
             <p className="flex items-center gap-1 pt-1 text-xs text-white/50">
               <ChevronDown className="size-3.5 animate-bounce" />
@@ -540,7 +571,9 @@ function StatusPill({ state }: { state: SlideState }) {
         state.status === "error" ? "bg-red-500/80" : "bg-white/15",
       )}
     >
-      {state.status !== "error" && <Loader2 className="size-3.5 animate-spin" />}
+      {state.status !== "error" && (
+        <Loader2 className="size-3.5 animate-spin" />
+      )}
       {text}
     </p>
   );
@@ -574,11 +607,21 @@ function SlideAction({
   const className =
     "flex flex-col items-center gap-1 disabled:opacity-60 focus-visible:outline-none";
   return href ? (
-    <a href={href} target="_blank" rel="noopener noreferrer" className={className}>
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={className}
+    >
       {body}
     </a>
   ) : (
-    <button type="button" onClick={onClick} disabled={disabled} className={className}>
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      className={className}
+    >
       {body}
     </button>
   );

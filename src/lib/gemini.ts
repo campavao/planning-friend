@@ -1,4 +1,4 @@
-import { GoogleGenAI, type Part } from "@google/genai";
+import { GoogleGenAI, ThinkingLevel, type Part } from "@google/genai";
 import type {
   ContentCategory,
   DateIdeaData,
@@ -1048,9 +1048,13 @@ export interface PlanSearchContext {
 /** A real-world thing the user might mean by what they typed. */
 export interface WebPlanSuggestion {
   title: string;
-  /** One short line: what it is, and where or when. */
+  /** One short line: what it is. */
   detail: string;
   category: ContentCategory;
+  /** When it's on, short enough to read at a glance: "Thru Dec 24". */
+  when?: string;
+  /** Venue or neighborhood. */
+  where?: string;
   /** A sentence or two on why it's worth going. */
   description?: string;
   /** Its own website, when the search found one. */
@@ -1063,6 +1067,15 @@ const MAX_WEB_SUGGESTIONS = 3;
 const MAX_SUGGESTION_TITLE = 80;
 const MAX_SUGGESTION_DETAIL = 120;
 const MAX_SUGGESTION_DESCRIPTION = 240;
+
+const MAX_SUGGESTION_WHEN = 40;
+const MAX_SUGGESTION_WHERE = 60;
+
+function shortText(value: unknown, max: number): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return trimmed ? trimmed.slice(0, max) : undefined;
+}
 
 function httpUrl(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
@@ -1106,7 +1119,9 @@ ${SUGGESTIONS_JSON_SHAPE}`;
   return groundedSuggestions(prompt, MAX_WEB_SUGGESTIONS);
 }
 
-const MAX_DISCOVER_SUGGESTIONS = 8;
+// Six, not eight: each item is generation time, and a cold page should land
+// in seconds rather than a quarter of a minute.
+const MAX_DISCOVER_SUGGESTIONS = 6;
 
 /**
  * Things worth doing near the user around the day they're planning — the
@@ -1135,11 +1150,17 @@ export async function discoverNearby(
   const theme = DISCOVER_THEMES[page];
   if (!theme) return [];
 
-  const prompt = `Someone is planning their week and wants ideas for things to do.
+  const start = context.plannedFor ?? new Date().toISOString().slice(0, 10);
+  const end = new Date(`${start}T12:00:00Z`);
+  end.setUTCDate(end.getUTCDate() + 6);
+  const where = [context.region, context.country].filter(Boolean).join(", ");
 
-${describeWhereAndWhen(context)}
+  const prompt = `Someone wants ideas for things to do this week.
 
-Use Google Search to find ${MAX_DISCOVER_SUGGESTIONS} specific, real things to do near where they live in the week around the day they are planning. ${theme} Every one must be open or running during that week; give the dates or hours in the detail. No generic advice ("go for a walk"), no chains.
+They live in or near: ${where}.
+The week: ${start} through ${end.toISOString().slice(0, 10)}.
+
+Use Google Search to find ${MAX_DISCOVER_SUGGESTIONS} specific, real things to do near where they live during that week. ${theme} Every one must be open or running during that week. No generic advice ("go for a walk"), no chains.
 
 Return them as JSON only:
 ${SUGGESTIONS_JSON_SHAPE}`;
@@ -1147,7 +1168,7 @@ ${SUGGESTIONS_JSON_SHAPE}`;
   return groundedSuggestions(prompt, MAX_DISCOVER_SUGGESTIONS);
 }
 
-const SUGGESTIONS_JSON_SHAPE = `{"suggestions": [{"title": "Official name", "detail": "What it is · where or when, under 70 characters", "description": "One or two sentences on what makes it worth going, under 160 characters", "website": "Its official website, only if the search found it", "image": "A direct URL to a photo of it from its own site or a reputable source, only if found", "category": "event" | "date_idea" | "meal" | "drink" | "gift_idea" | "travel" | "other"}]}`;
+const SUGGESTIONS_JSON_SHAPE = `{"suggestions": [{"title": "Official name", "when": "When it's on, readable at a glance, under 24 characters — e.g. 'Thru Dec 24', 'Sat 7:30pm', 'Dec 18–20', 'Daily 11am–8pm', 'Tue–Sun 5–10pm'", "where": "Venue or neighborhood, under 32 characters", "detail": "What it is, under 50 characters", "description": "One or two sentences on what makes it worth going, under 160 characters", "website": "Its official website, only if the search found it", "image": "A direct URL to a photo of it from its own site or a reputable source, only if found", "category": "event" | "date_idea" | "meal" | "drink" | "gift_idea" | "travel" | "other"}]}`;
 
 async function groundedSuggestions(
   prompt: string,
@@ -1157,7 +1178,10 @@ async function groundedSuggestions(
   const response = await ai.models.generateContent({
     model: MODEL,
     contents: prompt,
-    config: GROUNDED,
+    // Low thinking: the search does the work here, and the default (medium)
+    // doubled the wait — 24s against 10s for a Discover page — for answers
+    // that read the same.
+    config: { ...GROUNDED, thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } },
   });
   return parseWebSuggestions(response.text ?? "", limit);
 }
@@ -1196,8 +1220,8 @@ export function parseWebSuggestions(
   const suggestions: WebPlanSuggestion[] = [];
   const seen = new Set<string>();
   for (const item of raw) {
-    const { title, detail, category, description, website, image } = (item ??
-      {}) as Record<string, unknown>;
+    const { title, detail, category, description, website, image, when, where } =
+      (item ?? {}) as Record<string, unknown>;
     if (typeof title !== "string" || !title.trim()) continue;
     const name = title.trim().slice(0, MAX_SUGGESTION_TITLE);
     // Rows are keyed by title, so a repeat would collide.
@@ -1214,6 +1238,12 @@ export function parseWebSuggestions(
         : "other",
       ...(typeof description === "string" && description.trim()
         ? { description: description.trim().slice(0, MAX_SUGGESTION_DESCRIPTION) }
+        : {}),
+      ...(shortText(when, MAX_SUGGESTION_WHEN)
+        ? { when: shortText(when, MAX_SUGGESTION_WHEN) }
+        : {}),
+      ...(shortText(where, MAX_SUGGESTION_WHERE)
+        ? { where: shortText(where, MAX_SUGGESTION_WHERE) }
         : {}),
       ...(httpUrl(website) ? { url: httpUrl(website) } : {}),
       ...(httpUrl(image) ? { image: httpUrl(image) } : {}),

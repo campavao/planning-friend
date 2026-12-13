@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth";
-import { discoverNearby, suggestPlansFromWeb } from "@/lib/gemini";
+import { cachedDiscover, cachedSearch } from "@/lib/web-suggestion-cache";
 import { planSearchContext } from "@/lib/planner/search-context";
 
 const MIN_QUERY = 3;
@@ -21,14 +21,20 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const context = await planSearchContext(
+    const { today, ...context } = await planSearchContext(
       session.userId,
       searchParams.get("date"),
+      searchParams.get("today"),
     );
-    const page = Math.max(0, Number(searchParams.get("page")) || 0);
-    const suggestions = discover
-      ? await discoverNearby(context, page)
-      : await suggestPlansFromWeb(query, context);
+    const page = Math.min(
+      20,
+      Math.max(0, Math.floor(Number(searchParams.get("page")) || 0)),
+    );
+    // Shared across everyone in the region for that week — see
+    // web-suggestion-cache — so most requests never wait on Gemini.
+    const { suggestions, hit } = discover
+      ? await cachedDiscover(context, today, page)
+      : await cachedSearch(query, context, today);
     return NextResponse.json(
       {
         success: true,
@@ -39,7 +45,12 @@ export async function GET(request: NextRequest) {
       },
       // The same words on the same day give the same answer; a user who
       // backspaces and retypes shouldn't pay for a second search.
-      { headers: { "Cache-Control": "private, max-age=600" } },
+      {
+        headers: {
+          "Cache-Control": "private, max-age=600",
+          "X-Suggestions-Cache": hit ? "hit" : "miss",
+        },
+      },
     );
   } catch (error) {
     console.error("Error getting web suggestions:", error);
