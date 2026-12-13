@@ -1,6 +1,7 @@
 "use client";
 
 import type { ElementType } from "react";
+import { SmartImage } from "@/components/ui/smart-image";
 import { describeDaysSince, type PlanHistorySummary } from "@/lib/plan-history";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -69,7 +70,6 @@ import {
   Utensils,
   XCircle,
 } from "lucide-react";
-import Image from "next/image";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSession } from "../useSession";
@@ -134,7 +134,7 @@ function ThumbnailBody({
 }) {
   return (
     <>
-      <Image src={src} alt={alt} fill sizes="138px" className="object-cover" />
+      <SmartImage src={src} alt={alt} className="absolute inset-0" />
       <span className="absolute right-1.5 bottom-1.5 w-[22px] h-[22px] rounded-lg bg-black/55 backdrop-blur-[2px] flex items-center justify-center">
         <Icon className="w-3 h-3 text-white" />
       </span>

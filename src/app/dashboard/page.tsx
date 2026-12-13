@@ -19,7 +19,15 @@ import {
   getWeekStartDay,
   getWeekStartForDate,
 } from "@/lib/utils";
-import { CalendarPlus, Check, Gift, Sparkles, UserPlus } from "lucide-react";
+import {
+  CalendarPlus,
+  Check,
+  ChevronRight,
+  Compass,
+  Gift,
+  Sparkles,
+  UserPlus,
+} from "lucide-react";
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
@@ -285,6 +293,30 @@ export default function DashboardHome() {
               )}
             </div>
           )}
+        </section>
+
+        {/* Discover — the way into what's on nearby, between what you've
+            planned and what you've saved. */}
+        <section className={`${slideIn} stagger-2`}>
+          <div className="max-w-7xl mx-auto px-4 md:px-6">
+            <Link
+              href="/dashboard/discover"
+              className="group relative flex items-center gap-4 overflow-hidden rounded-2xl bg-gradient-to-br from-[var(--primary)] to-[#2d3436] p-4 text-white shadow-[var(--shadow-lg)] transition-transform active:scale-[0.99]"
+            >
+              <span className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-white/15 backdrop-blur">
+                <Compass className="size-6" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block font-display text-lg font-semibold leading-tight">
+                  Discover this week
+                </span>
+                <span className="block text-sm text-white/80">
+                  Markets, shows and spots near you — swipe and plan
+                </span>
+              </span>
+              <ChevronRight className="size-5 shrink-0 transition-transform group-hover:translate-x-0.5" />
+            </Link>
+          </div>
         </section>
 
         {/* Collection */}

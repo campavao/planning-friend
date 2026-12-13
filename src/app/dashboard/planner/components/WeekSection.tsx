@@ -1,6 +1,7 @@
 "use client";
 
 import { Badge } from "@/components/ui/badge";
+import { SmartImage } from "@/components/ui/smart-image";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -655,10 +656,10 @@ export function WeekSection({
                                 // a photo tucked into it — alternating so a
                                 // day's stack doesn't lean one way. Taps pass
                                 // through to the toggle underneath.
-                                <img
+                                <SmartImage
                                   src={item.content.thumbnail_url}
-                                  alt=""
-                                  className={`relative pointer-events-none w-30 h-30 shrink-0 -mt-7 -mr-6 rounded-2xl object-cover border-[3px] border-white shadow-[var(--shadow-lg)] transition-transform duration-300 ease-out motion-reduce:transition-none ${
+                                  category={item.content.category}
+                                  className={`pointer-events-none w-30 h-30 -mt-7 -mr-6 rounded-2xl border-[3px] border-white shadow-[var(--shadow-lg)] transition-transform duration-300 ease-out motion-reduce:transition-none ${
                                     itemIndex % 2 === 0
                                       ? "rotate-[5deg] group-hover:rotate-[8deg]"
                                       : "-rotate-[4deg] group-hover:-rotate-[7deg]"
@@ -1026,10 +1027,10 @@ export function WeekSection({
                               </div>
                             </div>
                             {item.content?.thumbnail_url && (
-                              <img
+                              <SmartImage
                                 src={item.content.thumbnail_url}
-                                alt=""
-                                className="w-full h-20 object-cover"
+                                category={item.content.category}
+                                className="w-full h-20"
                               />
                             )}
                             <div className={`p-2 pt-1.5 ${ui.bg}`}>

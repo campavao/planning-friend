@@ -1,6 +1,7 @@
 "use client";
 
 import { Badge } from "@/components/ui/badge";
+import { SmartImage } from "@/components/ui/smart-image";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { ContentCategory } from "@/lib/supabase";
@@ -181,17 +182,15 @@ export function PlannerSearch({ onJump }: PlannerSearchProps) {
                   onClick={() => jump(dateKey)}
                   className="h-auto w-full justify-start gap-2.5 whitespace-normal rounded-none px-3 py-2 text-left font-normal"
                 >
-                  {result.thumbnail_url ? (
-                    <img
-                      src={result.thumbnail_url}
-                      alt=""
-                      className="w-8 h-8 rounded-lg object-cover shrink-0"
-                    />
-                  ) : (
-                    <div className="w-8 h-8 rounded-lg bg-[var(--muted)] flex items-center justify-center shrink-0">
-                      <Icon className="w-4 h-4 text-muted-foreground" />
-                    </div>
-                  )}
+                  <SmartImage
+                    src={result.thumbnail_url}
+                    className="w-8 h-8 rounded-lg"
+                    fallback={
+                      <span className="absolute inset-0 flex items-center justify-center bg-[var(--muted)]">
+                        <Icon className="w-4 h-4 text-muted-foreground" />
+                      </span>
+                    }
+                  />
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium line-clamp-1">
                       {result.title}

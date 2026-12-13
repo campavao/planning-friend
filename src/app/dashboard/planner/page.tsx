@@ -1,6 +1,7 @@
 "use client";
 
 import { AddToggle } from "@/components/add-toggle";
+import { SmartImage } from "@/components/ui/smart-image";
 import { filterBySearch } from "@/components/category-tabs";
 import { TimeChips } from "@/components/time-chips";
 import { Sheet, SheetSection } from "@/components/ui/sheet";
@@ -42,7 +43,9 @@ import {
   CalendarDays,
   Check,
   ChevronDown,
+  Camera,
   ChevronRight,
+  Globe,
   Coffee,
   Download,
   Heart,
@@ -81,6 +84,15 @@ import {
   type SuggestionPickView,
 } from "./components/SuggestionStrip";
 import { WeekSection } from "./components/WeekSection";
+import {
+  DiscoverList,
+  findLink,
+  LinkSection,
+  PhotoSection,
+  WebResults,
+  type WebSuggestion,
+} from "./components/WebSuggestions";
+import { createBrowserClient } from "@/lib/db/client";
 import { getItemDateKey } from "@/lib/plan-dates";
 import { contentMeta } from "@/lib/plan-item-details";
 import {
@@ -179,12 +191,13 @@ function addWeeksTo(weekStart: string, count: number): string {
   return formatDateString(date);
 }
 
-type PickTab = "ideas" | "recent" | "all";
+type PickTab = "ideas" | "discover" | "recent" | "all";
 
 const PICK_TABS: { id: PickTab; label: string }[] = [
   { id: "ideas", label: "Ideas" },
+  { id: "discover", label: "Discover" },
   { id: "recent", label: "Recent" },
-  { id: "all", label: "All saved" },
+  { id: "all", label: "Saved" },
 ];
 
 /** How many recently saved items the Recent tab lists. */
@@ -204,23 +217,82 @@ const ADD_SHEET_CATEGORIES: {
 
 /** A saved item's photo in a sheet row, or its category icon on its tint. */
 function SheetThumb({ content }: { content: Content }) {
-  const ui = categoryUI(content.category);
-  if (content.thumbnail_url) {
-    return (
-      <img
-        src={content.thumbnail_url}
-        alt=""
-        className="size-11 shrink-0 rounded-xl object-cover"
-      />
-    );
-  }
   return (
-    <span
-      className={`flex size-11 shrink-0 items-center justify-center rounded-xl ${ui.bg}`}
-    >
-      <ui.icon className={`size-5 ${ui.text}`} />
-    </span>
+    <SmartImage
+      src={content.thumbnail_url}
+      category={content.category}
+      className="size-11 rounded-xl"
+      iconClassName="size-5"
+    />
   );
+}
+
+
+/** What the sheet can turn into a new card. */
+type CreateBody =
+  | { url: string }
+  | { suggestion: WebSuggestion; plannedFor: string }
+  | { file: File; note?: string };
+
+const PHOTO_TYPES_BY_EXTENSION: Record<string, string> = {
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+  heic: "image/heic",
+  heif: "image/heif",
+  gif: "image/gif",
+};
+
+/**
+ * Put a photo in Storage and say where. It goes straight from the browser,
+ * full size: a phone photo is bigger than an API request may be, and the
+ * location and date in it are half of what makes the card.
+ */
+async function uploadPhoto(
+  file: File,
+): Promise<{ path: string; contentType: string }> {
+  // Some browsers leave a HEIC's type blank; the extension still says.
+  const contentType =
+    file.type ||
+    PHOTO_TYPES_BY_EXTENSION[file.name.split(".").pop()?.toLowerCase() ?? ""] ||
+    "";
+  const res = await fetch("/api/content/upload-url", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ contentType }),
+  });
+  const body = (await res.json().catch(() => ({}))) as {
+    path?: string;
+    token?: string;
+    error?: string;
+  };
+  if (!res.ok || !body.path || !body.token) {
+    throw new Error(body.error || "Couldn’t upload that photo");
+  }
+  const { error } = await createBrowserClient()
+    .storage.from("thumbnails")
+    .uploadToSignedUrl(body.path, body.token, file, { contentType });
+  if (error) throw new Error("Couldn’t upload that photo — try again");
+  return { path: body.path, contentType };
+}
+
+/** The server's reason a save failed, when it gave one. */
+async function saveFailureMessage(res: Response): Promise<string> {
+  if (res.status === 401) return "You’ve been signed out — sign in and try again.";
+  // A 4xx says what was wrong with the request; a 5xx is our problem, and its
+  // message ("Failed to update item") means nothing to the person saving.
+  const body =
+    res.status < 500
+      ? ((await res.json().catch(() => null)) as { error?: string } | null)
+      : null;
+  return body?.error || "Couldn’t save — try again.";
+}
+
+function describeSaveError(error: unknown): string {
+  return error instanceof Error && error.message && !/fetch/i.test(error.message)
+    ? error.message
+    : "Couldn’t save — check your connection and try again.";
 }
 
 function withoutKey<T>(record: Record<string, T>, key: string) {
@@ -315,6 +387,21 @@ function PlannerContent() {
     new Set(),
   );
   const [refreshingKey, setRefreshingKey] = useState<string | null>(null);
+  // Cards made in the sheet from a pasted link or a web suggestion: row key →
+  // the content id it became, so the row can show its check like any other.
+  const [webCreated, setWebCreated] = useState<Record<string, string>>({});
+  const [webPendingKey, setWebPendingKey] = useState<string | null>(null);
+  const [webErrors, setWebErrors] = useState<Record<string, string>>({});
+  // Why the edit sheet's Save didn't go through. It used to fail silently,
+  // which looked exactly like a button that does nothing.
+  const [saveError, setSaveError] = useState<string | null>(null);
+  // A photo picked in the sheet, shown while it's uploaded and read.
+  const [photoDraft, setPhotoDraft] = useState<{
+    key: string;
+    file: File;
+    previewUrl: string;
+  } | null>(null);
+  const photoInputRef = useRef<HTMLInputElement>(null);
   const [undoState, setUndoState] = useState<UndoState | null>(null);
 
   // Dynamic day name arrays based on user's week start preference
@@ -700,6 +787,10 @@ function PlannerContent() {
   const resetSheet = () => {
     setEntryQuery("");
     resetAdded();
+    setWebCreated({});
+    setWebErrors({});
+    setSaveError(null);
+    setPhotoDraft(null);
     setSheetMode("pick");
     setReplacing(false);
     setWhenOpen(false);
@@ -794,11 +885,14 @@ function PlannerContent() {
             plannedDate,
           }),
         });
-        if (res.ok) revalidateDate(dateKey);
+        if (!res.ok) throw new Error(await saveFailureMessage(res));
+        revalidateDate(dateKey);
+        closeAddModal();
       } catch (error) {
         console.error("Failed to update item:", error);
+        setReplacing(false);
+        setSaveError(describeSaveError(error));
       }
-      closeAddModal();
       return;
     }
 
@@ -847,6 +941,7 @@ function PlannerContent() {
     if (!noteTitle) return;
 
     setAddingQuickNote(true);
+    setSaveError(null);
     try {
       const plannedDate = getPlannedDateTime(dateKey, plannedTime);
       if (!plannedDate) return;
@@ -861,10 +956,9 @@ function PlannerContent() {
           }),
         });
 
-        if (res.ok) {
-          revalidateDate(dateKey);
-          closeAddModal();
-        }
+        if (!res.ok) throw new Error(await saveFailureMessage(res));
+        revalidateDate(dateKey);
+        closeAddModal();
         return;
       }
       const res = await fetch("/api/planner", {
@@ -884,6 +978,7 @@ function PlannerContent() {
       }
     } catch (error) {
       console.error("Failed to add quick note:", error);
+      if (editingItem) setSaveError(describeSaveError(error));
     } finally {
       setAddingQuickNote(false);
     }
@@ -892,6 +987,7 @@ function PlannerContent() {
   const saveEditingContent = async () => {
     if (!editingItem || !editingItem.content_id) return;
     if (!addingToDate) return;
+    setSaveError(null);
     try {
       const plannedDate = getPlannedDateTime(addingToDate, plannedTime);
       if (!plannedDate) return;
@@ -905,13 +1001,111 @@ function PlannerContent() {
         }),
       });
 
-      if (res.ok) {
-        revalidateDate(addingToDate);
-        closeAddModal();
-      }
+      if (!res.ok) throw new Error(await saveFailureMessage(res));
+      revalidateDate(addingToDate);
+      closeAddModal();
     } catch (error) {
       console.error("Failed to update item:", error);
+      setSaveError(describeSaveError(error));
     }
+  };
+
+  /**
+   * Make a card from a pasted link or a web suggestion, then put it on the
+   * day. The wait is the analysis — reading the page or researching the
+   * name — so the row shows its spinner until the card exists.
+   */
+  const createFromWeb = async (key: string, body: CreateBody) => {
+    if (!addingToDate) return;
+    const dateKey = addingToDate;
+    setWebPendingKey(key);
+    setWebErrors((prev) => withoutKey(prev, key));
+    try {
+      const payload =
+        "suggestion" in body
+          ? {
+              suggestion: {
+                title: body.suggestion.title,
+                detail: body.suggestion.detail || undefined,
+                url: body.suggestion.url,
+                image: body.suggestion.image,
+              },
+              plannedFor: body.plannedFor,
+            }
+          : "file" in body
+            ? { upload: await uploadPhoto(body.file), note: body.note }
+            : body;
+      const res = await fetch("/api/content", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        contents?: Content[];
+        error?: string;
+      };
+      if (!res.ok || !json.contents?.length) {
+        throw new Error(json.error || "Couldn’t make a card from that");
+      }
+      // The new card has to be in the library before the day can show it.
+      await globalMutate(PLANNER_LIBRARY_KEY);
+      if (json.contents.length === 1) {
+        const contentId = json.contents[0].id;
+        setWebCreated((prev) => ({ ...prev, [key]: contentId }));
+        await addToDay(contentId, dateKey);
+      } else {
+        // A link to a list ("5 best tacos") makes several cards; which go on
+        // the day is the user's call, so show them at the top of Recent.
+        setEntryQuery("");
+        setSheetMode("pick");
+        setPickTab("recent");
+      }
+    } catch (error) {
+      setWebErrors((prev) => ({
+        ...prev,
+        [key]:
+          error instanceof Error && error.message
+            ? error.message
+            : "Couldn’t make a card from that",
+      }));
+    } finally {
+      setWebPendingKey(null);
+    }
+  };
+
+  /** Pick a photo: it starts being read straight away, like a texted one. */
+  const pickPhoto = (file: File | undefined) => {
+    if (!file || !addingToDate) return;
+    if (photoDraft) URL.revokeObjectURL(photoDraft.previewUrl);
+    const key = `photo:${Date.now()}`;
+    setPhotoDraft({ key, file, previewUrl: URL.createObjectURL(file) });
+    // What's typed in the note field goes along, the way a caption would.
+    const note = sheetMode === "note" ? entryQuery.trim() : "";
+    createFromWeb(key, { file, note: note || undefined });
+  };
+
+  const isWebAdded = (key: string) =>
+    !!webCreated[key] && webCreated[key] in addedItems;
+
+  const toggleWebRow = (key: string, body: CreateBody) => {
+    if (!addingToDate || webPendingKey) return;
+    const contentId = webCreated[key];
+    if (contentId && contentId in addedItems) {
+      removeAddedItem(contentId, addingToDate);
+    } else if (contentId) {
+      // Made earlier this visit and taken back off: the card exists already.
+      addToDay(contentId, addingToDate);
+    } else {
+      createFromWeb(key, body);
+    }
+  };
+
+  const webRows = {
+    isAdded: isWebAdded,
+    pendingKey: webPendingKey,
+    errors: webErrors,
+    onToggle: (key: string, suggestion: WebSuggestion) =>
+      toggleWebRow(key, { suggestion, plannedFor: addingToDate ?? "" }),
   };
 
   // ============================================
@@ -1515,6 +1709,9 @@ function PlannerContent() {
 
   // The add/edit sheet's derived state.
   const sheetQuery = entryQuery.trim();
+  // A pasted link becomes a card rather than a search.
+  const sheetLink = findLink(sheetQuery);
+  const sheetLinkKey = sheetLink ? `link:${sheetLink}` : null;
   // Editing shows the item and when it happens; Replace… swaps to the picker.
   const sheetEditing = !!editingItem && !replacing;
   const sheetEditingNote = !!editingItem && !editingItem.content_id;
@@ -1793,6 +1990,32 @@ function PlannerContent() {
                   />
                 </button>
                 <span className="flex-1" />
+                {!replacing && (
+                  <>
+                    {/* A photo becomes a card the same way a texted one
+                        does — a dish, a flyer, a screenshot of a menu. */}
+                    <button
+                      type="button"
+                      onClick={() => photoInputRef.current?.click()}
+                      disabled={!!webPendingKey}
+                      className="surface-raised inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-medium transition-transform active:translate-y-px disabled:opacity-50"
+                    >
+                      <Camera className="size-3.5 text-[var(--primary)]" />
+                      {/* Icon-only on a phone, where the day pill needs the room. */}
+                      <span className="sr-only sm:not-sr-only">Photo</span>
+                    </button>
+                    <input
+                      ref={photoInputRef}
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        pickPhoto(e.target.files?.[0]);
+                        e.target.value = "";
+                      }}
+                    />
+                  </>
+                )}
                 {!replacing &&
                   (sheetMode === "pick" ? (
                     <button
@@ -1896,8 +2119,8 @@ function PlannerContent() {
                       type="search"
                       value={entryQuery}
                       onChange={(e) => setEntryQuery(e.target.value)}
-                      placeholder="Search your collection"
-                      aria-label="Search your collection"
+                      placeholder="Search, or paste a link"
+                      aria-label="Search your collection or the web, or paste a link"
                       enterKeyHint="search"
                       className="h-11 pl-10 pr-10 text-base [&::-webkit-search-cancel-button]:hidden"
                     />
@@ -1952,6 +2175,9 @@ function PlannerContent() {
                             {tab.id === "ideas" && (
                               <Sparkles className="size-3.5 text-[var(--accent)]" />
                             )}
+                            {tab.id === "discover" && (
+                              <Globe className="size-3.5 text-[var(--primary)]" />
+                            )}
                             {tab.label}
                           </button>
                         );
@@ -1964,40 +2190,47 @@ function PlannerContent() {
           }
           footer={
             sheetEditing ? (
-              <div className="flex gap-2">
-                <Button
-                  variant="ghost"
-                  onClick={deleteEditingItem}
-                  className="text-destructive hover:bg-red-50 hover:text-destructive"
-                >
-                  <Trash2 className="size-4" />
-                  Delete
-                </Button>
-                {!sheetEditingNote && (
+              <>
+                {saveError && (
+                  <p role="alert" className="mb-2 text-center text-sm text-destructive">
+                    {saveError}
+                  </p>
+                )}
+                <div className="flex gap-2">
                   <Button
                     variant="ghost"
-                    onClick={() => {
-                      setReplacing(true);
-                      setPickTab(null);
-                      setEntryQuery("");
-                    }}
-                    className="surface-raised rounded-full"
+                    onClick={deleteEditingItem}
+                    className="text-destructive hover:bg-red-50 hover:text-destructive"
                   >
-                    Replace…
+                    <Trash2 className="size-4" />
+                    Delete
                   </Button>
-                )}
-                <Button
-                  className="flex-1"
-                  disabled={addingQuickNote || (sheetEditingNote && !sheetQuery)}
-                  onClick={
-                    sheetEditingNote
-                      ? () => addQuickNote(addingToDate)
-                      : saveEditingContent
-                  }
-                >
-                  Save
-                </Button>
-              </div>
+                  {!sheetEditingNote && (
+                    <Button
+                      variant="ghost"
+                      onClick={() => {
+                        setReplacing(true);
+                        setPickTab(null);
+                        setEntryQuery("");
+                      }}
+                      className="surface-raised rounded-full"
+                    >
+                      Replace…
+                    </Button>
+                  )}
+                  <Button
+                    className="flex-1"
+                    disabled={addingQuickNote || (sheetEditingNote && !sheetQuery)}
+                    onClick={
+                      sheetEditingNote
+                        ? () => addQuickNote(addingToDate)
+                        : saveEditingContent
+                    }
+                  >
+                    Save
+                  </Button>
+                </div>
+              </>
             ) : sheetMode === "note" ? undefined : replacing ? (
               <Button
                 variant="ghost"
@@ -2026,241 +2259,317 @@ function PlannerContent() {
             )
           }
         >
-          {sheetEditing ? null : sheetMode === "note" ? (
-            sheetNoteChips.length > 0 ? (
-              <SheetSection label="Used before">
-                <div className="flex flex-wrap gap-2 px-4 pb-4">
-                  {sheetNoteChips.map((note) => (
-                    <button
-                      key={note}
-                      type="button"
-                      onClick={() => addQuickNote(addingToDate, note)}
-                      disabled={addingQuickNote}
-                      className="surface-raised inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-medium active:translate-y-px disabled:opacity-60"
-                    >
-                      <Plus className="size-3.5 text-[var(--primary)]" />
-                      {note}
-                    </button>
-                  ))}
-                </div>
-              </SheetSection>
-            ) : null
-          ) : sheetQuery ? (
+          {sheetEditing ? null : (
             <>
-              <SheetSection
-                label="Results"
-                action={
-                  <span className="text-xs text-muted-foreground">
-                    {sheetRows.length}
-                  </span>
-                }
-              >
-                <ul className="divide-y divide-[var(--border)]">
-                  {sheetRows.map(renderPickRow)}
-                </ul>
-              </SheetSection>
-              {/* Not in the collection: it can still go on the day, as a
-                  note — in the note sheet, with what was typed. */}
-              {!replacing && (
-                <button
-                  type="button"
-                  onClick={() => setSheetMode("note")}
-                  className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-[var(--background)]"
-                >
-                  <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-light)]">
-                    <PenLine className="size-5 text-[var(--primary)]" />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="line-clamp-1 text-[15px] font-medium">
-                      Add &ldquo;{sheetQuery}&rdquo; as a note
-                    </span>
-                    <span className="text-xs text-muted-foreground">
-                      {sheetRows.length === 0
-                        ? "Nothing saved matches"
-                        : "No saved item needed"}
-                    </span>
-                  </span>
-                  <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
-                </button>
+              {photoDraft && (
+                <PhotoSection
+                  previewUrl={photoDraft.previewUrl}
+                  dayLabel={shortDayLabel(addingToDate)}
+                  added={isWebAdded(photoDraft.key)}
+                  pending={webPendingKey === photoDraft.key}
+                  error={webErrors[photoDraft.key] ?? null}
+                  onToggle={() =>
+                    toggleWebRow(photoDraft.key, {
+                      file: photoDraft.file,
+                    })
+                  }
+                />
               )}
-            </>
-          ) : sheetTab === "ideas" ? (
-            <SheetSection
-              label={`Ideas for ${sheetWeekday}`}
-              action={
-                sheetIdeas.some((pick) => !(pick.contentId in addedItems)) ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const next = sheetIdeas.find(
-                        (pick) => !(pick.contentId in addedItems),
-                      );
-                      if (next) toggleIdea(next);
-                    }}
-                    className="inline-flex items-center gap-1 text-[13px] font-semibold text-[var(--primary)]"
-                  >
-                    <Sparkles className="size-3.5" />
-                    Surprise me
-                  </button>
-                ) : undefined
-              }
-            >
-              <div className="space-y-2 px-4 pb-4">
-                {sheetIdeas.map((pick, index) => {
-                  const content = contentById.get(pick.contentId);
-                  if (!content) return null;
-                  return (
-                    <DraftRow
-                      key={pick.contentId}
-                      className="sheet-row-in"
-                      style={{ "--i": index } as React.CSSProperties}
-                      content={content}
-                      why={pick.why}
-                      added={pick.contentId in addedItems}
-                      pending={pendingAddKey === pick.contentId}
-                      onAdd={() => toggleIdea(pick)}
-                      onSwap={
-                        modalWeek
-                          ? () =>
-                              dismissSuggestion(
-                                pick.contentId,
-                                modalDayIndex,
-                                modalWeek,
-                              )
-                          : undefined
+              {sheetMode === "note" ? (
+                <>
+                  {sheetLink && sheetLinkKey ? (
+                    <LinkSection
+                      url={sheetLink}
+                      added={isWebAdded(sheetLinkKey)}
+                      pending={webPendingKey === sheetLinkKey}
+                      error={webErrors[sheetLinkKey] ?? null}
+                      dayLabel={shortDayLabel(addingToDate)}
+                      onToggle={() =>
+                        toggleWebRow(sheetLinkKey, { url: sheetLink })
                       }
                     />
-                  );
-                })}
-                {sheetIdeas.length === 0 && (
-                  <div className="py-6 text-center text-sm text-muted-foreground">
-                    <p>No ideas for this day right now.</p>
-                    {modalWeek && (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() =>
-                          refreshDaySuggestions(modalDayIndex, modalWeek)
-                        }
-                        disabled={
-                          refreshingKey === `${modalWeek}:${modalDayIndex}`
-                        }
-                        className="mt-2 text-[var(--primary)]"
+                  ) : (
+                    <WebResults
+                      query={sheetQuery}
+                      dateKey={addingToDate}
+                      enabled
+                      rows={webRows}
+                    />
+                  )}
+                  {sheetNoteChips.length > 0 ? (
+                    <SheetSection label="Used before">
+                      <div className="flex flex-wrap gap-2 px-4 pb-4">
+                        {sheetNoteChips.map((note) => (
+                          <button
+                            key={note}
+                            type="button"
+                            onClick={() => addQuickNote(addingToDate, note)}
+                            disabled={addingQuickNote}
+                            className="surface-raised inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-medium active:translate-y-px disabled:opacity-60"
+                          >
+                            <Plus className="size-3.5 text-[var(--primary)]" />
+                            {note}
+                          </button>
+                        ))}
+                      </div>
+                    </SheetSection>
+                  ) : null}
+                </>
+              ) : sheetQuery ? (
+                <>
+                  {sheetLink && sheetLinkKey && (
+                    <LinkSection
+                      url={sheetLink}
+                      added={isWebAdded(sheetLinkKey)}
+                      pending={webPendingKey === sheetLinkKey}
+                      error={webErrors[sheetLinkKey] ?? null}
+                      dayLabel={shortDayLabel(addingToDate)}
+                      onToggle={() =>
+                        toggleWebRow(sheetLinkKey, { url: sheetLink })
+                      }
+                    />
+                  )}
+                  {!sheetLink && sheetRows.length > 0 && (
+                    <SheetSection
+                      label="Results"
+                      action={
+                        <span className="text-xs text-muted-foreground">
+                          {sheetRows.length}
+                        </span>
+                      }
+                    >
+                      <ul className="divide-y divide-[var(--border)]">
+                        {sheetRows.map(renderPickRow)}
+                      </ul>
+                    </SheetSection>
+                  )}
+                  {/* Nothing saved is the common case for a new plan, so the
+                      web gets a look too — a place or an event, made into a
+                      real card when picked. */}
+                  {!sheetLink && (
+                    <WebResults
+                      query={sheetQuery}
+                      dateKey={addingToDate}
+                      enabled
+                      rows={webRows}
+                    />
+                  )}
+                  {/* Not in the collection: it can still go on the day, as a
+                      note — in the note sheet, with what was typed. */}
+                  {!replacing && (
+                    <button
+                      type="button"
+                      onClick={() => setSheetMode("note")}
+                      className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-[var(--background)]"
+                    >
+                      <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-light)]">
+                        <PenLine className="size-5 text-[var(--primary)]" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="line-clamp-1 text-[15px] font-medium">
+                          {sheetLink ? (
+                            "Add the link as a note"
+                          ) : (
+                            <>Add &ldquo;{sheetQuery}&rdquo; as a note</>
+                          )}
+                        </span>
+                        <span className="text-xs text-muted-foreground">
+                          {sheetLink
+                            ? "Just the link, no card"
+                            : sheetRows.length === 0
+                              ? "Nothing saved matches"
+                              : "No saved item needed"}
+                        </span>
+                      </span>
+                      <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+                    </button>
+                  )}
+                </>
+              ) : sheetTab === "discover" ? (
+                <DiscoverList
+                  dateKey={addingToDate}
+                  dayLabel={shortDayLabel(addingToDate)}
+                  rows={webRows}
+                />
+              ) : sheetTab === "ideas" ? (
+                <SheetSection
+                  label={`Ideas for ${sheetWeekday}`}
+                  action={
+                    sheetIdeas.some((pick) => !(pick.contentId in addedItems)) ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = sheetIdeas.find(
+                            (pick) => !(pick.contentId in addedItems),
+                          );
+                          if (next) toggleIdea(next);
+                        }}
+                        className="inline-flex items-center gap-1 text-[13px] font-semibold text-[var(--primary)]"
                       >
-                        <RefreshCw
-                          className={`size-3.5 ${
-                            refreshingKey === `${modalWeek}:${modalDayIndex}`
-                              ? "animate-spin"
-                              : ""
-                          }`}
+                        <Sparkles className="size-3.5" />
+                        Surprise me
+                      </button>
+                    ) : undefined
+                  }
+                >
+                  <div className="space-y-2 px-4 pb-4">
+                    {sheetIdeas.map((pick, index) => {
+                      const content = contentById.get(pick.contentId);
+                      if (!content) return null;
+                      return (
+                        <DraftRow
+                          key={pick.contentId}
+                          className="sheet-row-in"
+                          style={{ "--i": index } as React.CSSProperties}
+                          content={content}
+                          why={pick.why}
+                          added={pick.contentId in addedItems}
+                          pending={pendingAddKey === pick.contentId}
+                          onAdd={() => toggleIdea(pick)}
+                          onSwap={
+                            modalWeek
+                              ? () =>
+                                  dismissSuggestion(
+                                    pick.contentId,
+                                    modalDayIndex,
+                                    modalWeek,
+                                  )
+                              : undefined
+                          }
                         />
-                        Find more
-                      </Button>
+                      );
+                    })}
+                    {sheetIdeas.length === 0 && (
+                      <div className="py-6 text-center text-sm text-muted-foreground">
+                        <p>No ideas for this day right now.</p>
+                        {modalWeek && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() =>
+                              refreshDaySuggestions(modalDayIndex, modalWeek)
+                            }
+                            disabled={
+                              refreshingKey === `${modalWeek}:${modalDayIndex}`
+                            }
+                            className="mt-2 text-[var(--primary)]"
+                          >
+                            <RefreshCw
+                              className={`size-3.5 ${
+                                refreshingKey === `${modalWeek}:${modalDayIndex}`
+                                  ? "animate-spin"
+                                  : ""
+                              }`}
+                            />
+                            Find more
+                          </Button>
+                        )}
+                      </div>
                     )}
                   </div>
-                )}
-              </div>
-            </SheetSection>
-          ) : (
-            <>
-              {sheetTab === "all" && (
-                // Categories and tags in one scrolling row. The padding
-                // lives inside the scroller, which clips vertically too.
-                <div className="sticky top-0 z-10 bg-[var(--card)]">
-                  <div className="overflow-x-auto hide-scrollbar">
-                    <div className="flex w-max items-center gap-2 px-4 pt-2.5 pb-3">
-                      {ADD_SHEET_CATEGORIES.map((cat) => {
-                        const active = categoryFilter === cat.id;
-                        return (
-                          <button
-                            key={cat.id}
-                            type="button"
-                            onClick={() => setCategoryFilter(cat.id)}
-                            aria-pressed={active}
-                            className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-medium transition-all active:translate-y-px ${
-                              active
-                                ? "bg-foreground text-background"
-                                : "surface-raised"
-                            }`}
-                          >
-                            {cat.icon && <cat.icon className="size-3.5" />}
-                            {cat.label}
-                          </button>
-                        );
-                      })}
-                      {(library?.allTags?.length ?? 0) > 0 && (
-                        <span
-                          aria-hidden
-                          className="mx-1 h-5 w-px bg-[var(--border)]"
-                        />
-                      )}
-                      {library?.allTags?.map((tag: Tag) => {
-                        const active = selectedTagIds.includes(tag.id);
-                        return (
-                          <button
-                            key={tag.id}
-                            type="button"
-                            onClick={() => toggleTagSelection(tag.id)}
-                            aria-pressed={active}
-                            className={`inline-flex shrink-0 items-center rounded-full px-3 py-1.5 text-[13px] font-medium transition-all active:translate-y-px ${
-                              active
-                                ? "bg-foreground text-background"
-                                : "surface-raised"
-                            }`}
-                          >
-                            {tag.name}
-                          </button>
-                        );
-                      })}
-                      {hasActiveFilters && (
-                        <button
-                          type="button"
-                          onClick={clearAllFilters}
-                          className="inline-flex items-center gap-1 px-2 text-xs font-medium text-muted-foreground hover:text-foreground"
-                        >
-                          <X className="size-3" />
-                          Clear
-                        </button>
-                      )}
+                </SheetSection>
+              ) : (
+                <>
+                  {sheetTab === "all" && (
+                    // Categories and tags in one scrolling row. The padding
+                    // lives inside the scroller, which clips vertically too.
+                    <div className="sticky top-0 z-10 bg-[var(--card)]">
+                      <div className="overflow-x-auto hide-scrollbar">
+                        <div className="flex w-max items-center gap-2 px-4 pt-2.5 pb-3">
+                          {ADD_SHEET_CATEGORIES.map((cat) => {
+                            const active = categoryFilter === cat.id;
+                            return (
+                              <button
+                                key={cat.id}
+                                type="button"
+                                onClick={() => setCategoryFilter(cat.id)}
+                                aria-pressed={active}
+                                className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-medium transition-all active:translate-y-px ${
+                                  active
+                                    ? "bg-foreground text-background"
+                                    : "surface-raised"
+                                }`}
+                              >
+                                {cat.icon && <cat.icon className="size-3.5" />}
+                                {cat.label}
+                              </button>
+                            );
+                          })}
+                          {(library?.allTags?.length ?? 0) > 0 && (
+                            <span
+                              aria-hidden
+                              className="mx-1 h-5 w-px bg-[var(--border)]"
+                            />
+                          )}
+                          {library?.allTags?.map((tag: Tag) => {
+                            const active = selectedTagIds.includes(tag.id);
+                            return (
+                              <button
+                                key={tag.id}
+                                type="button"
+                                onClick={() => toggleTagSelection(tag.id)}
+                                aria-pressed={active}
+                                className={`inline-flex shrink-0 items-center rounded-full px-3 py-1.5 text-[13px] font-medium transition-all active:translate-y-px ${
+                                  active
+                                    ? "bg-foreground text-background"
+                                    : "surface-raised"
+                                }`}
+                              >
+                                {tag.name}
+                              </button>
+                            );
+                          })}
+                          {hasActiveFilters && (
+                            <button
+                              type="button"
+                              onClick={clearAllFilters}
+                              className="inline-flex items-center gap-1 px-2 text-xs font-medium text-muted-foreground hover:text-foreground"
+                            >
+                              <X className="size-3" />
+                              Clear
+                            </button>
+                          )}
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                </div>
-              )}
-              <SheetSection
-                label={
-                  replacing
-                    ? "Swap it for"
-                    : sheetTab === "recent"
-                      ? "Recently saved"
-                      : "Your collection"
-                }
-                className={sheetTab === "all" ? "pt-0" : undefined}
-                action={
-                  <span className="text-xs text-muted-foreground">
-                    {sheetRows.length}
-                  </span>
-                }
-              >
-                <ul key={sheetTab} className="divide-y divide-[var(--border)]">
-                  {sheetRows.map(renderPickRow)}
-                </ul>
-                {sheetRows.length === 0 && (
-                  <div className="px-4 py-8 text-center text-muted-foreground">
-                    <p className="text-sm font-medium">Nothing to add here</p>
-                    {hasActiveFilters && (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={clearAllFilters}
-                        className="mt-2 text-xs"
-                      >
-                        Clear filters
-                      </Button>
+                  )}
+                  <SheetSection
+                    label={
+                      replacing
+                        ? "Swap it for"
+                        : sheetTab === "recent"
+                          ? "Recently saved"
+                          : "Your collection"
+                    }
+                    className={sheetTab === "all" ? "pt-0" : undefined}
+                    action={
+                      <span className="text-xs text-muted-foreground">
+                        {sheetRows.length}
+                      </span>
+                    }
+                  >
+                    <ul key={sheetTab} className="divide-y divide-[var(--border)]">
+                      {sheetRows.map(renderPickRow)}
+                    </ul>
+                    {sheetRows.length === 0 && (
+                      <div className="px-4 py-8 text-center text-muted-foreground">
+                        <p className="text-sm font-medium">Nothing to add here</p>
+                        {hasActiveFilters && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={clearAllFilters}
+                            className="mt-2 text-xs"
+                          >
+                            Clear filters
+                          </Button>
+                        )}
+                      </div>
                     )}
-                  </div>
-                )}
-              </SheetSection>
-              <div className="h-4" />
+                  </SheetSection>
+                  <div className="h-4" />
+                </>
+              )}
             </>
           )}
         </Sheet>

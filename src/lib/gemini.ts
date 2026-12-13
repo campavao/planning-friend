@@ -1031,3 +1031,225 @@ export const PLANT_RULES = (() => {
   }
   return ANALYSIS_PROMPT.slice(start, end).trimEnd();
 })();
+
+// ============================================
+// Planning from a search box
+// ============================================
+
+/** Where the user is, so "christkindlmarket" means the one they can get to. */
+export interface PlanSearchContext {
+  /** e.g. "Chicago, IL". */
+  region?: string | null;
+  country?: string | null;
+  /** The day the user is planning, YYYY-MM-DD. */
+  plannedFor?: string | null;
+}
+
+/** A real-world thing the user might mean by what they typed. */
+export interface WebPlanSuggestion {
+  title: string;
+  /** One short line: what it is, and where or when. */
+  detail: string;
+  category: ContentCategory;
+  /** A sentence or two on why it's worth going. */
+  description?: string;
+  /** Its own website, when the search found one. */
+  url?: string;
+  /** A photo of it, as found by the search. Unverified — may not load. */
+  image?: string;
+}
+
+const MAX_WEB_SUGGESTIONS = 3;
+const MAX_SUGGESTION_TITLE = 80;
+const MAX_SUGGESTION_DETAIL = 120;
+const MAX_SUGGESTION_DESCRIPTION = 240;
+
+function httpUrl(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return /^https?:\/\/[^\s]+$/i.test(trimmed) && trimmed.length <= 2000
+    ? trimmed
+    : undefined;
+}
+
+function describeWhereAndWhen(context: PlanSearchContext): string {
+  const where = [context.region, context.country].filter(Boolean).join(", ");
+  return [
+    where && `They live in or near: ${where}.`,
+    context.plannedFor && `They are planning for: ${context.plannedFor}.`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+/**
+ * What a few typed words most likely refer to, looked up on Google.
+ *
+ * Someone planning a day types "christkindlmarket" or "aba" — half a name,
+ * often misspelled. Their own collection has nothing for it, but the web does,
+ * and the planner should offer the real thing rather than only "add it as a
+ * note". Grounded, so a suggestion is something that exists, not a guess.
+ */
+export async function suggestPlansFromWeb(
+  query: string,
+  context: PlanSearchContext
+): Promise<WebPlanSuggestion[]> {
+  const prompt = `Someone is filling in their personal planner and typed: "${query}"
+
+${describeWhereAndWhen(context)}
+
+Use Google Search to work out which real places, events, restaurants, or activities they most likely mean. Prefer ones near where they live, and events running on or around the day they are planning. Correct spelling mistakes. If the text is a generic plan ("leftovers", "laundry", "call mom") rather than something you can look up, return an empty list.
+
+Return at most ${MAX_WEB_SUGGESTIONS} suggestions, best match first, as JSON only:
+${SUGGESTIONS_JSON_SHAPE}`;
+
+  return groundedSuggestions(prompt, MAX_WEB_SUGGESTIONS);
+}
+
+const MAX_DISCOVER_SUGGESTIONS = 8;
+
+/**
+ * Things worth doing near the user around the day they're planning — the
+ * planner's Discover tab. Weighted to what is only on now (markets, shows,
+ * festivals, pop-ups), since that's what a saved collection can't hold.
+ */
+/**
+ * What each page of the Discover feed looks for. A page per theme keeps the
+ * feed varied without telling the model what it already said; the client
+ * drops any repeats.
+ */
+export const DISCOVER_THEMES = [
+  "Favor what is only on now — seasonal markets, festivals, concerts, shows, exhibitions, pop-ups — and mix in one or two standout restaurants or activities.",
+  "Focus on food and drink: new or notable restaurants, bars, cafés, food halls, tastings and food events.",
+  "Focus on live music, comedy, theater, dance and nightlife.",
+  "Focus on museums, galleries, exhibitions, talks, and other arts and culture.",
+  "Focus on outdoor activities, sports, fitness classes, and free things to do.",
+  "Focus on date-night ideas and unusual experiences: classes, workshops, tours, hidden gems.",
+] as const;
+
+export async function discoverNearby(
+  context: PlanSearchContext,
+  page = 0
+): Promise<WebPlanSuggestion[]> {
+  if (!context.region && !context.country) return [];
+  const theme = DISCOVER_THEMES[page];
+  if (!theme) return [];
+
+  const prompt = `Someone is planning their week and wants ideas for things to do.
+
+${describeWhereAndWhen(context)}
+
+Use Google Search to find ${MAX_DISCOVER_SUGGESTIONS} specific, real things to do near where they live in the week around the day they are planning. ${theme} Every one must be open or running during that week; give the dates or hours in the detail. No generic advice ("go for a walk"), no chains.
+
+Return them as JSON only:
+${SUGGESTIONS_JSON_SHAPE}`;
+
+  return groundedSuggestions(prompt, MAX_DISCOVER_SUGGESTIONS);
+}
+
+const SUGGESTIONS_JSON_SHAPE = `{"suggestions": [{"title": "Official name", "detail": "What it is · where or when, under 70 characters", "description": "One or two sentences on what makes it worth going, under 160 characters", "website": "Its official website, only if the search found it", "image": "A direct URL to a photo of it from its own site or a reputable source, only if found", "category": "event" | "date_idea" | "meal" | "drink" | "gift_idea" | "travel" | "other"}]}`;
+
+async function groundedSuggestions(
+  prompt: string,
+  limit: number
+): Promise<WebPlanSuggestion[]> {
+  const ai = getGeminiClient();
+  const response = await ai.models.generateContent({
+    model: MODEL,
+    contents: prompt,
+    config: GROUNDED,
+  });
+  return parseWebSuggestions(response.text ?? "", limit);
+}
+
+const SUGGESTION_CATEGORIES: ContentCategory[] = [
+  "meal",
+  "drink",
+  "event",
+  "date_idea",
+  "gift_idea",
+  "travel",
+  "other",
+];
+
+/**
+ * Read the model's suggestion list. Grounded responses can't be forced into
+ * JSON mode, so the object is dug out of the text, and anything malformed is
+ * dropped rather than repaired.
+ */
+export function parseWebSuggestions(
+  text: string,
+  limit: number
+): WebPlanSuggestion[] {
+  const match = text.match(/\{[\s\S]*\}/);
+  if (!match) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(match[0]);
+  } catch {
+    return [];
+  }
+
+  const raw = (parsed as { suggestions?: unknown } | null)?.suggestions;
+  if (!Array.isArray(raw)) return [];
+
+  const suggestions: WebPlanSuggestion[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    const { title, detail, category, description, website, image } = (item ??
+      {}) as Record<string, unknown>;
+    if (typeof title !== "string" || !title.trim()) continue;
+    const name = title.trim().slice(0, MAX_SUGGESTION_TITLE);
+    // Rows are keyed by title, so a repeat would collide.
+    if (seen.has(name.toLowerCase())) continue;
+    seen.add(name.toLowerCase());
+    suggestions.push({
+      title: name,
+      detail:
+        typeof detail === "string"
+          ? detail.trim().slice(0, MAX_SUGGESTION_DETAIL)
+          : "",
+      category: SUGGESTION_CATEGORIES.includes(category as ContentCategory)
+        ? (category as ContentCategory)
+        : "other",
+      ...(typeof description === "string" && description.trim()
+        ? { description: description.trim().slice(0, MAX_SUGGESTION_DESCRIPTION) }
+        : {}),
+      ...(httpUrl(website) ? { url: httpUrl(website) } : {}),
+      ...(httpUrl(image) ? { image: httpUrl(image) } : {}),
+    });
+    if (suggestions.length === limit) break;
+  }
+  return suggestions;
+}
+
+/**
+ * Build a full card for a suggestion the user picked — the same card a shared
+ * link would have made, researched from the name instead of a page.
+ */
+export async function analyzeWebSuggestion(
+  suggestion: { title: string; detail?: string; url?: string },
+  context: PlanSearchContext
+): Promise<MultiItemAnalysisResult> {
+  const ai = getGeminiClient();
+
+  const prompt = `${ANALYSIS_PROMPT}
+
+The user picked this from a search while planning their week:
+Name: "${suggestion.title}"
+${suggestion.detail ? `Description: "${suggestion.detail}"` : ""}
+${suggestion.url ? `Possibly its website (verify it): ${suggestion.url}` : ""}
+${describeWhereAndWhen(context)}
+
+Use Google Search to look it up and build ONE item for it (not a list), with every detail you can confirm: address, hours, official website, ticket or reservation links, price range, and for an event its dates. If it is an event that runs across many days, set its date to the day they are planning, if that day falls inside the run. Leave out anything you cannot confirm.`;
+
+  const response = await ai.models.generateContent({
+    model: MODEL,
+    contents: prompt,
+    config: GROUNDED,
+  });
+
+  const result = parseAnalysisResponse(response.text!);
+  // One pick, one card, even if the model found a list.
+  return { isMultiItem: false, items: result.items.slice(0, 1) };
+}

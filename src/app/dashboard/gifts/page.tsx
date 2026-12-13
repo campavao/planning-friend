@@ -1,6 +1,7 @@
 "use client";
 
 import { AddToggle } from "@/components/add-toggle";
+import { SmartImage } from "@/components/ui/smart-image";
 import { InitialsAvatar } from "@/components/initials-avatar";
 import { HEADER_ACTION_CLASS, PageHeader } from "@/components/page-header";
 import {
@@ -440,12 +441,13 @@ export default function GiftPlannerPage() {
                               <PenLine className="size-5 text-[var(--gift)]" />
                             </div>
                           ) : assignment.content?.thumbnail_url ? (
-                            <img
+                            <SmartImage
                               src={assignment.content.thumbnail_url}
-                              alt=""
-                              className={`size-12 shrink-0 rounded-xl object-cover ${
+                              category="gift_idea"
+                              className={`size-12 rounded-xl ${
                                 isGiven ? "grayscale opacity-60" : ""
                               }`}
+                              iconClassName="size-5"
                             />
                           ) : null}
                           <div className="min-w-0 flex-1">
@@ -744,17 +746,12 @@ export default function GiftPlannerPage() {
                     }`}
                     style={{ "--i": index } as React.CSSProperties}
                   >
-                    {gift.thumbnail_url ? (
-                      <img
-                        src={gift.thumbnail_url}
-                        alt=""
-                        className="size-11 shrink-0 rounded-xl object-cover"
-                      />
-                    ) : (
-                      <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-[var(--gift-bg)]">
-                        <Gift className="size-5 text-[var(--gift)]" />
-                      </span>
-                    )}
+                    <SmartImage
+                      src={gift.thumbnail_url}
+                      category="gift_idea"
+                      className="size-11 rounded-xl"
+                      iconClassName="size-5"
+                    />
                     <div className="min-w-0 flex-1">
                       <p className="line-clamp-1 text-[15px] font-medium">
                         {gift.title}
