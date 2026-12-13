@@ -39,6 +39,8 @@ export async function POST(request: NextRequest) {
       messageText: body.messageText,
       mmsMedia: body.mmsMedia,
       silent: body.silent === true,
+      // Only a fresh text or share: a regenerate must not plan it twice.
+      autoPlan: body.autoPlan === true && body.retry !== true,
     });
 
     if ("error" in result) {

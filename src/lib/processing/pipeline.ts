@@ -19,7 +19,7 @@ export async function processContent(input: ProcessInput): Promise<ProcessResult
       input.mmsMedia,
       input.messageText,
       socialUrl,
-      { silent: input.silent }
+      { silent: input.silent, autoPlan: input.autoPlan }
     );
   }
 
@@ -29,6 +29,10 @@ export async function processContent(input: ProcessInput): Promise<ProcessResult
     socialUrl,
     platform as "tiktok" | "instagram" | "website",
     input.mmsMedia,
-    { silent: input.silent }
+    {
+      silent: input.silent,
+      messageText: input.messageText,
+      autoPlan: input.autoPlan,
+    }
   );
 }

@@ -51,7 +51,7 @@ export function AddContactButton({
 VERSION:3.0
 FN:Planning Friend
 TEL;TYPE=CELL:${phoneNumber}
-${photoLine}NOTE:Your planning companion! Text TikTok or Instagram links to save meals, events, and ideas.
+${photoLine}NOTE:Your planning companion! Text TikTok or Instagram links to save meals, events, and ideas. Add a day like "sat 7pm" to plan it too.
 END:VCARD`;
 
     // Create blob and download

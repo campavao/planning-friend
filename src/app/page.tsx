@@ -31,8 +31,8 @@ const HOW_IT_WORKS = [
   {
     icon: Calendar,
     tone: "bg-gradient-to-br from-[var(--primary)] to-[var(--primary-dark)]",
-    title: "Plan it later",
-    body: "Drop it into your week when you're ready",
+    title: "Plan it later — or now",
+    body: "Add a day to your text, like “dec 30 at 2pm”, and it’s on your plan",
   },
 ];
 
