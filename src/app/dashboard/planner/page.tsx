@@ -202,6 +202,21 @@ const PICK_TABS: { id: PickTab; label: string }[] = [
   { id: "all", label: "Saved" },
 ];
 
+const MONTH_TABS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+
 /** How many recently saved items the Recent tab lists. */
 const RECENT_LIMIT = 15;
 
@@ -1816,7 +1831,9 @@ function PlannerContent() {
   // until the focused date resolved meant the header tore down and slid back
   // in every single time you tapped the Plan tab.
   return (
-    <main className="min-h-screen pb-28 md:pb-8 bg-background">
+    // On a desktop the weeks are notebook spreads, so the page behind them is
+    // the desk they sit on.
+    <main className="min-h-screen pb-28 md:pb-8 bg-background md:bg-[var(--desk)]">
       {/* Header */}
       <div
         ref={headerRef}
@@ -1902,18 +1919,61 @@ function PlannerContent() {
 
         {/* Calendar weekday columns (desktop) */}
         <div className="hidden md:block border-t border-[var(--border)]">
-          <div className="max-w-7xl mx-auto px-4 md:px-6 py-2 grid grid-cols-7 gap-3">
+          {/* Lined up over the spread's eight columns: seven days, then
+              the memo page. Saturday blue, Sunday red, as in the planner. */}
+          <div className="max-w-7xl mx-auto px-4 md:px-6 py-1.5 grid grid-cols-8">
             {DAYS.map((d) => (
               <div
                 key={d}
-                className="text-center text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+                className={`px-2 text-[10px] font-semibold uppercase tracking-[0.18em] ${
+                  d.startsWith("Sun")
+                    ? "text-[var(--sunday)]"
+                    : d.startsWith("Sat")
+                      ? "text-[var(--saturday)]"
+                      : "text-[var(--ink-soft)]"
+                }`}
               >
                 {d}
               </div>
             ))}
+            <div className="px-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-[var(--ink-soft)]">
+              Memo
+            </div>
           </div>
         </div>
       </div>
+
+      {/* Month index tabs down the page's edge, as on a planner: tap one to
+          turn to that month. Only where the window leaves room beside the
+          spread for them to stick out. */}
+      <nav
+        aria-label="Months"
+        className="fixed top-1/2 z-10 hidden -translate-y-1/2 flex-col gap-[3px] min-[1320px]:flex"
+        style={{ right: "calc((100vw - 80rem) / 2 + 1.5rem - 2.25rem)" }}
+      >
+        {MONTH_TABS.map((label, month) => {
+          const year = (anchorDate || todayKey).slice(0, 4);
+          const active = Number((anchorDate || todayKey).slice(5, 7)) - 1 === month;
+          return (
+            <button
+              key={label}
+              type="button"
+              title={`${label} ${year}`}
+              aria-current={active ? "date" : undefined}
+              onClick={() =>
+                jumpToDate(`${year}-${String(month + 1).padStart(2, "0")}-01`)
+              }
+              className={`h-7 w-9 rounded-r-md text-[10px] font-semibold tabular-nums shadow-[1px_1px_2px_rgba(60,50,40,0.12)] transition-all ${
+                active
+                  ? "translate-x-1 bg-[var(--paper)] text-[var(--primary)]"
+                  : "bg-[var(--paper)]/70 text-[var(--ink-soft)] hover:translate-x-0.5 hover:bg-[var(--paper)]"
+              }`}
+            >
+              {month + 1}
+            </button>
+          );
+        })}
+      </nav>
 
       <div className="max-w-7xl mx-auto px-4 md:px-6 py-6">
         {/* Empty State */}
