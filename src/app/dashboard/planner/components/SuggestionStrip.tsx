@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { SmartImage } from "@/components/ui/smart-image";
-import { ArrowLeftRight, RefreshCw, Sparkles } from "lucide-react";
+import { ArrowLeftRight, Loader2, Plus, RefreshCw, Sparkles } from "lucide-react";
 import { AddToggle } from "@/components/add-toggle";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { Content, Tag } from "@/lib/supabase";
@@ -67,6 +67,20 @@ export function DraftRow({
   style?: React.CSSProperties;
 }) {
   const ui = categoryUI(content.category);
+  if (compact) {
+    return (
+      <IdeaLine
+        content={content}
+        why={why}
+        href={href}
+        pending={pending}
+        onAdd={onAdd}
+        onSwap={onSwap}
+        className={className}
+        style={style}
+      />
+    );
+  }
   const body = (
     <>
       <SmartImage
@@ -135,7 +149,115 @@ export function DraftRow({
   );
 }
 
+/**
+ * An idea in the desktop planner's column, written like the day's own lines
+ * but in soft ink, so it reads as a suggestion rather than a plan: a sparkle
+ * and "Idea" where the time would go, with swap and add beside it, and the
+ * title beneath. The whole row was once a photo, a swap and an add button
+ * side by side — in a narrow column that left the title no room at all.
+ */
+function IdeaLine({
+  content,
+  why,
+  href,
+  pending,
+  onAdd,
+  onSwap,
+  className,
+  style,
+}: {
+  content: Content;
+  why: string | null;
+  href?: string;
+  pending: boolean;
+  onAdd: () => void;
+  onSwap?: () => void;
+  className?: string;
+  style?: React.CSSProperties;
+}) {
+  const ui = categoryUI(content.category);
+  const actionClass =
+    "inline-flex size-5 items-center justify-center rounded-md text-[var(--ink-soft)] transition-colors hover:bg-[var(--card)] hover:text-[var(--ink)] hover:shadow-[0_0_0_1px_var(--hairline)] disabled:opacity-50";
+  const title = (
+    <span className="line-clamp-2 [overflow-wrap:anywhere]">
+      {content.title}
+    </span>
+  );
+  return (
+    <div
+      style={style}
+      className={cn(
+        "rounded-lg border border-dashed border-[var(--hairline)] px-1.5 py-1.5",
+        className,
+      )}
+    >
+      <div className="mb-0.5 flex items-center gap-1 text-[10px] leading-[14px] text-[var(--ink-soft)]">
+        <Sparkles className="size-2.5 shrink-0 text-[var(--accent)]" />
+        <span className="flex-1">Idea</span>
+        {onSwap && (
+          <button
+            type="button"
+            onClick={onSwap}
+            aria-label={`Show another idea instead of ${content.title}`}
+            title="Another idea"
+            className={actionClass}
+          >
+            <ArrowLeftRight className="size-3" />
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={onAdd}
+          disabled={pending}
+          aria-label={`Add ${content.title}`}
+          title="Add to this day"
+          className={cn(actionClass, "text-[var(--primary)]")}
+        >
+          {pending ? (
+            <Loader2 className="size-3 animate-spin" />
+          ) : (
+            <Plus className="size-3.5" strokeWidth={2.5} />
+          )}
+        </button>
+      </div>
+      <p
+        className="flex items-start gap-2 text-[12px] leading-[16px] text-[var(--ink-soft)]"
+        title={why ?? undefined}
+      >
+        <SmartImage
+          src={content.thumbnail_url}
+          category={content.category}
+          className="mt-px hidden size-6 rounded-md opacity-80 xl:block"
+          iconClassName="size-3"
+        />
+        <span
+          aria-hidden
+          className={cn(
+            "mt-[5px] size-[7px] shrink-0 rounded-full border border-current xl:hidden",
+            ui.text,
+          )}
+        />
+        {href ? (
+          <Link href={href} className="min-w-0 flex-1 hover:text-[var(--ink)]">
+            {title}
+          </Link>
+        ) : (
+          <span className="min-w-0 flex-1">{title}</span>
+        )}
+      </p>
+    </div>
+  );
+}
+
 function DraftSkeleton({ compact }: { compact: boolean }) {
+  if (compact) {
+    return (
+      <div className="space-y-1.5 rounded-lg border border-dashed border-[var(--hairline)] px-1.5 py-2">
+        <Skeleton className="h-2.5 w-10 rounded" />
+        <Skeleton className="h-3 w-4/5 rounded" />
+      </div>
+    );
+  }
   return (
     <div
       className={cn(
@@ -194,6 +316,7 @@ export function SuggestionStrip({
   }
 
   if (emptyPool) {
+    if (compact) return null;
     return (
       <div className="text-xs text-muted-foreground text-center px-3 py-4 border border-dashed border-[var(--border)] rounded-2xl">
         Save 3+ ideas to unlock smart suggestions.
@@ -207,6 +330,23 @@ export function SuggestionStrip({
   const pick = picks.find((p) => contentById.has(p.contentId));
   const content = pick ? contentById.get(pick.contentId) : undefined;
   if (!pick || !content) {
+    // On the desktop page an empty day is just blank — "find more" is a
+    // quiet link rather than a boxed message in every column.
+    if (compact) {
+      return (
+        <button
+          type="button"
+          onClick={() => onRefresh(dayIndex)}
+          disabled={isRefreshing}
+          className="flex items-center gap-1 px-1.5 text-[10px] text-[var(--ink-soft)]/70 hover:text-[var(--primary)] disabled:opacity-60"
+        >
+          <RefreshCw
+            className={cn("size-2.5", isRefreshing && "animate-spin")}
+          />
+          More ideas
+        </button>
+      );
+    }
     return (
       <div className="flex items-center justify-between gap-3 rounded-2xl border border-dashed border-[var(--border)] px-3 py-2.5 text-xs text-muted-foreground">
         <span>No more ideas for this day</span>

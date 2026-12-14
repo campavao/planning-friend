@@ -145,16 +145,6 @@
   --shadow-xl: 0 16px 48px rgba(45, 52, 54, 0.16);
   --shadow-warm: 0 4px 20px rgba(224, 123, 84, 0.15);
   --shadow-card: 0 2px 8px rgba(45, 52, 54, 0.06), 0 8px 24px rgba(45, 52, 54, 0.08);
-
-  /* Desktop planner — Hobonichi's restraint, made for a screen: quiet
-     hairlines instead of ruled paper, ink that isn't quite black, and the
-     calendar's own blue Saturdays and red Sundays, softened. */
-  --hairline: #EEE9E1;
-  --ink: #34383B;
-  --ink-soft: #8D9196;
-  --sunday: #C9574F;
-  --saturday: #4F79AE;
-  --highlight: rgba(240, 168, 104, 0.12);
 }
 
 @layer base {
